@@ -1,5 +1,5 @@
 /* Suivi maison : application principale (onglets, calculs, formulaires). */
-import { store, loadLocal, save, signIn, initDrive, loadDrive, refreshIfChanged, forceSave } from './store.js';
+import { store, loadLocal, save, signIn, openDrive, createDrive, pickDrive, loadDrive, refreshIfChanged, forceSave, remoteVersionIsKnown, forgetFile } from './store.js';
 import { seed } from './data.js';
 import { Editor } from './editor.js';
 
@@ -291,7 +291,7 @@ function renderReglages() {
   view.innerHTML = `<h1>Réglages</h1>
   <div class="grid"><section class="col">
     <div class="card"><b>Stockage des données</b>
-      ${store.mode === 'drive' ? `<p>Les données sont sur Google Drive, dans le fichier partagé. Tout ce que l'un modifie, l'autre le voit.</p><button type="button" id="s-sync">Synchroniser maintenant</button>`
+      ${store.mode === 'drive' ? `<p>Les données sont sur Google Drive, dans le fichier « suivi-maison-donnees.json ». Tout ce que l'un modifie, l'autre le voit.</p>${store.me ? `<p class="muted small">Compte : ${esc(store.me)}</p>` : ''}<div class="row"><button type="button" id="s-sync">Synchroniser maintenant</button><button type="button" id="s-file">Changer de fichier</button></div>`
         : `<p>Mode local : les données restent dans ce navigateur, sur cet appareil. Pour les partager entre ton PC, ton téléphone et celui de ta femme, ajoute l'identifiant Google dans <code>js/config.js</code> (voir le README).</p>`}</div>
     <form class="card" id="f-tar"><b>Tarifs (pour estimer le coût)</b>
       <label for="t-e">Prix du kWh (€)</label><input id="t-e" inputmode="decimal" value="${esc(db.tarifs.elec)}" placeholder="0,2016">
@@ -307,15 +307,16 @@ function renderReglages() {
   $('#s-imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const o = JSON.parse(await f.text()); if (!o.nets) throw 0; db = migrate(o); resetEditors(); changed(); route(); } catch (x) { $('#s-err').textContent = "Ce fichier n'est pas une sauvegarde de l'appli."; } };
   $('#s-ex').onclick = () => { const s = seed(); db.nets.elec = s.nets.elec; db.nets.eau = s.nets.eau; resetEditors(); changed(); route(); };
   $('#s-sync') && ($('#s-sync').onclick = () => syncNow(true));
+  $('#s-file') && ($('#s-file').onclick = () => { forgetFile(); askFile(); });
 }
 function resetEditors() { for (const k in editors) { editors[k].host.remove(); delete editors[k]; } }
 
 /* ---------- Synchronisation Drive ---------- */
 const chip = $('#sync');
 store.onStatus((s) => {
-  const txt = { saving: 'Enregistrement…', saved: 'Enregistré', error: 'Erreur d\'enregistrement', offline: 'Hors ligne', conflict: 'Modifié ailleurs' }[s] || '';
+  const txt = { saving: 'Enregistrement…', saved: 'Enregistré', error: 'Non synchronisé', offline: 'Hors ligne', conflict: 'Modifié ailleurs' }[s] || '';
   chip.textContent = txt; chip.className = 'sync ' + s;
-  if (s === 'error') showBanner("Les dernières modifications n'ont pas pu être envoyées sur Drive (connexion expirée ou réseau). Elles restent sur cet appareil.", [['Se reconnecter', connect]]);
+  if (s === 'error') showBanner("Tes dernières modifications ne sont pas encore sur Drive (connexion expirée ou réseau). Elles restent sur cet appareil.", [['Se reconnecter', connect]]);
   if (s === 'conflict') showBanner(`Les données ont été modifiées sur un autre appareil pendant que tu travaillais.`, [['Prendre la version partagée', async () => { db = migrate(await loadDrive()); resetEditors(); route(); hideBanner(); }], ['Garder mes changements', async () => { await forceSave(db); hideBanner(); }]]);
 });
 function showBanner(msg, actions) { const b = $('#banner'); b.innerHTML = `<span>${esc(msg)}</span>` + actions.map((a, i) => `<button type="button" data-b="${i}">${esc(a[0])}</button>`).join(''); b.hidden = false; b.querySelectorAll('[data-b]').forEach(x => x.onclick = actions[x.dataset.b][1]); }
@@ -325,16 +326,41 @@ async function syncNow(manual) {
   if (r) { db = migrate(r); resetEditors(); route(); }
   else if (manual) chip.textContent = 'À jour';
 }
+let polling = false;
 async function connect() {
   try {
-    await signIn(true); db = migrate(await initDrive(db)); hideBanner(); resetEditors(); route();
-    chip.textContent = 'Connecté'; chip.className = 'sync saved';
-    setInterval(() => syncNow(false), 60000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(false); });
+    await signIn('');
+    const remote = await openDrive();
+    if (!remote) { askFile(); return; }
+    await useRemote(remote);
   } catch (e) { showBanner('Connexion à Google impossible. Tu peux continuer : tes modifications restent sur cet appareil.', [['Réessayer', connect]]); }
+}
+/* Après connexion : si des changements faits sur cet appareil n'ont pas encore été envoyés, on les envoie
+   (sauf si le fichier a aussi changé ailleurs : on demande alors quelle version garder). */
+async function useRemote(remote, takeRemote = false) {
+  if (store.dirty && !takeRemote) {
+    if (await remoteVersionIsKnown()) { hideBanner(); await forceSave(db); startPolling(); route(); return; }
+    showBanner('Des changements faits sur cet appareil n\'ont pas été envoyés, et le fichier partagé a aussi changé.', [
+      ['Prendre la version partagée', async () => { db = migrate(remote); save(db); resetEditors(); route(); hideBanner(); startPolling(); }],
+      ['Garder ceux de cet appareil', async () => { await forceSave(db); hideBanner(); startPolling(); }]]);
+    return;
+  }
+  db = migrate(remote); saveLocalOnly(); hideBanner(); resetEditors(); route(); startPolling();
+  chip.textContent = 'Connecté'; chip.className = 'sync saved';
+}
+function saveLocalOnly() { try { localStorage.setItem('suivi-maison-db', JSON.stringify(db)); } catch (e) {} }
+function askFile() {
+  showBanner('Aucun fichier « Ma maison » trouvé pour ce compte. Si c\'est la première fois, crée-le. Si ton conjoint l\'a déjà créé et partagé avec toi, choisis-le.', [
+    ['Créer le fichier', async () => { await createDrive(db); hideBanner(); startPolling(); chip.textContent = 'Fichier créé'; chip.className = 'sync saved'; }],
+    ['Choisir le fichier partagé', async () => { try { const r = await pickDrive(); if (r) await useRemote(r, true); } catch (e) { if (e.message !== 'cancel') showBanner('Impossible d\'ouvrir ce fichier.', [['Réessayer', askFile]]); } }]]);
+}
+function startPolling() {
+  if (polling) return; polling = true;
+  setInterval(() => syncNow(false), 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(false); });
 }
 
 /* ---------- Démarrage ---------- */
 route();
-if (store.mode === 'drive') showBanner('Connecte-toi à Google pour retrouver les données partagées.', [['Se connecter', connect]]);
+if (store.mode === 'drive') showBanner(store.hasFile ? 'Connecte-toi à Google pour synchroniser les données.' : 'Connecte-toi à Google pour partager les données entre vos appareils.', [['Se connecter', connect]]);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

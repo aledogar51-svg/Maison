@@ -1,118 +1,131 @@
 /* Stockage des données.
    - Sans configuration : tout reste dans ce navigateur (mode local).
-   - Avec un CLIENT_ID Google dans config.js : les données vivent dans un fichier JSON sur Google Drive,
-     partagé entre les comptes qui y ont accès. */
+   - Avec les identifiants Google de config.js : les données vivent dans un fichier JSON sur Google Drive.
+     Même fonctionnement que l'appli mariage : l'appli ne voit que les fichiers qu'elle a créés
+     ou que l'on a choisis avec le sélecteur Google (accès « drive.file »). */
 import { CONFIG } from './config.js';
 
-const LOCAL_KEY = 'suivi-maison-db';
+const LOCAL_KEY = 'suivi-maison-db', FILE_KEY = 'suivi-maison-fileId', ME_KEY = 'suivi-maison-me', VER_KEY = 'suivi-maison-ver', DIRTY_KEY = 'suivi-maison-dirty';
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
-let token = null, tokenClient = null, fileId = null, remoteVersion = null;
+let token = null, tokenExp = 0, tokenClient = null, pending = null, remoteVersion = ls(VER_KEY);
+const setVer = v => { remoteVersion = v; ls(VER_KEY, String(v)); };
+let fileId = ls(FILE_KEY), me = ls(ME_KEY);
 let saveTimer = null, listeners = [];
 
 export const store = {
   mode: CONFIG.CLIENT_ID ? 'drive' : 'local',
-  status: 'idle',          // idle | saving | saved | error | offline
-  user: null,
+  status: 'idle',          // idle | saving | saved | error | offline | conflict
+  get me() { return me; },
+  get hasFile() { return !!fileId; },
+  get dirty() { return ls(DIRTY_KEY) === '1'; },
   onStatus(fn) { listeners.push(fn); },
 };
 function setStatus(s, msg) { store.status = s; listeners.forEach(f => f(s, msg)); }
+function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
 
 /* ---------- Local ---------- */
-export function loadLocal() {
-  try { const r = localStorage.getItem(LOCAL_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; }
-}
-function saveLocal(db) {
-  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(db)); } catch (e) {}
-}
+export function loadLocal() { try { const r = ls(LOCAL_KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
+function saveLocal(db) { ls(LOCAL_KEY, JSON.stringify(db)); }
 
-/* ---------- Google ---------- */
+/* ---------- Connexion Google ---------- */
+const scripts = {};
 function loadScript(src) {
-  return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+  return scripts[src] ||= new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
 }
-export async function signIn(interactive = true) {
-  if (!window.google?.accounts?.oauth2) await loadScript('https://accounts.google.com/gsi/client');
-  return new Promise((ok, ko) => {
-    tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: CONFIG.CLIENT_ID,
-      scope: 'https://www.googleapis.com/auth/drive',
-      prompt: interactive ? '' : 'none',
-      callback: r => { if (r.error) return ko(r); token = r.access_token; setTimeout(() => { token = null; }, (r.expires_in - 60) * 1000); ok(); },
-      error_callback: ko,
-    });
-    tokenClient.requestAccessToken();
+export async function signIn(prompt = '') {
+  await loadScript('https://accounts.google.com/gsi/client');
+  if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CONFIG.CLIENT_ID, scope: SCOPE,
+    callback: r => { const p = pending; pending = null; if (!p) return; if (r.error) p.ko(r); else { token = r.access_token; tokenExp = Date.now() + (r.expires_in - 60) * 1000; p.ok(); } },
+    error_callback: e => { const p = pending; pending = null; if (p) p.ko(e); },
   });
+  await new Promise((ok, ko) => { pending = { ok, ko }; tokenClient.requestAccessToken({ prompt, ...(me ? { login_hint: me } : {}) }); });
+  if (!me) { try { const u = await (await gfetch(`${API}/about?fields=user(emailAddress)`)).json(); me = u.user.emailAddress; ls(ME_KEY, me); } catch (e) {} }
 }
-async function ensureToken() {
-  if (token) return;
-  try { await signIn(false); } catch (e) { await signIn(true); }
-}
+const hasToken = () => token && Date.now() < tokenExp;
 async function gfetch(url, opt = {}) {
-  await ensureToken();
-  opt.headers = Object.assign({ Authorization: 'Bearer ' + token }, opt.headers || {});
-  const r = await fetch(url, opt);
-  if (r.status === 401) { token = null; await ensureToken(); opt.headers.Authorization = 'Bearer ' + token; return fetch(url, opt); }
+  if (!hasToken()) await signIn('');
+  const go = () => fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + token } });
+  let r = await go();
+  if (r.status === 401) { token = null; await signIn(''); r = await go(); }
   return r;
 }
+
+/* ---------- Fichier de données ---------- */
 async function findFile() {
   const q = encodeURIComponent(`name='${CONFIG.FILE_NAME}' and trashed=false`);
-  const r = await gfetch(`${API}/files?q=${q}&fields=files(id,version,owners(displayName))&spaces=drive&includeItemsFromAllDrives=true&supportsAllDrives=true`);
-  const j = await r.json();
+  const j = await (await gfetch(`${API}/files?q=${q}&spaces=drive&fields=files(id,version)`)).json();
   return (j.files || [])[0] || null;
 }
-async function createFile(db) {
-  // dossier
-  const qf = encodeURIComponent(`name='${CONFIG.FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
-  let f = (await (await gfetch(`${API}/files?q=${qf}&fields=files(id)`)).json()).files?.[0];
-  if (!f) f = await (await gfetch(`${API}/files?fields=id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: CONFIG.FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }) })).json();
-  const meta = { name: CONFIG.FILE_NAME, parents: [f.id], mimeType: 'application/json' };
+/* Ouvre le fichier déjà connu ou retrouvé. Renvoie null s'il faut le créer ou le choisir. */
+export async function openDrive() {
+  if (!fileId) { const f = await findFile(); if (!f) return null; fileId = f.id; ls(FILE_KEY, fileId); }
+  return loadDrive();
+}
+export async function loadDrive() {
+  const meta = await gfetch(`${API}/files/${fileId}?fields=version`);
+  if (meta.status === 404) { fileId = null; ls(FILE_KEY, null); return null; }
+  const v = (await meta.json()).version, data = await (await gfetch(`${API}/files/${fileId}?alt=media`)).json();
+  setVer(v); return data;
+}
+export async function createDrive(db) {
+  const meta = { name: CONFIG.FILE_NAME, mimeType: 'application/json' };
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
   form.append('file', new Blob([JSON.stringify(db)], { type: 'application/json' }));
-  const r = await gfetch(`${UPLOAD}/files?uploadType=multipart&fields=id,version`, { method: 'POST', body: form });
-  return r.json();
-}
-/* Charge depuis Drive. Renvoie null si aucun fichier n'existe encore. */
-export async function loadDrive() {
-  const f = await findFile();
-  if (!f) return null;
-  fileId = f.id; remoteVersion = f.version;
-  const r = await gfetch(`${API}/files/${fileId}?alt=media`);
-  return r.json();
-}
-export async function initDrive(seed) {
-  let db = await loadDrive();
-  if (!db) { const f = await createFile(seed); fileId = f.id; remoteVersion = f.version; db = seed; }
+  const r = await (await gfetch(`${UPLOAD}/files?uploadType=multipart&fields=id,version`, { method: 'POST', body: form })).json();
+  fileId = r.id; setVer(r.version); ls(FILE_KEY, fileId); ls(DIRTY_KEY, null);
   return db;
+}
+/* Sélecteur Google : sert à ouvrir le fichier partagé par l'autre (une seule fois par compte). */
+export async function pickDrive() {
+  await loadScript('https://apis.google.com/js/api.js');
+  await new Promise(ok => gapi.load('picker', ok));
+  if (!hasToken()) await signIn('');
+  const id = await new Promise((ok, ko) => {
+    const P = google.picker;
+    const shared = new P.DocsView(P.ViewId.DOCS).setOwnedByMe(false).setQuery(CONFIG.FILE_NAME).setMode(P.DocsViewMode.LIST);
+    const mine = new P.DocsView(P.ViewId.DOCS).setQuery(CONFIG.FILE_NAME).setMode(P.DocsViewMode.LIST);
+    new P.PickerBuilder().setAppId(CONFIG.APP_ID).setDeveloperKey(CONFIG.API_KEY).setOAuthToken(token).setLocale('fr')
+      .setTitle('Choisis ' + CONFIG.FILE_NAME).addView(shared).addView(mine)
+      .setCallback(d => { if (d.action === P.Action.PICKED) ok(d.docs[0].id); else if (d.action === P.Action.CANCEL) ko(new Error('cancel')); })
+      .build().setVisible(true);
+  });
+  fileId = id; ls(FILE_KEY, fileId);
+  return loadDrive();
 }
 async function remoteChanged() {
   if (!fileId) return false;
-  const r = await gfetch(`${API}/files/${fileId}?fields=version`);
-  const j = await r.json();
-  return j.version !== remoteVersion;
+  const j = await (await gfetch(`${API}/files/${fileId}?fields=version`)).json();
+  return String(j.version) !== String(remoteVersion);
 }
 export async function refreshIfChanged() {
-  if (store.mode !== 'drive' || !fileId || saveTimer) return null;
+  if (store.mode !== 'drive' || !fileId || !hasToken() || saveTimer) return null;
   try { if (await remoteChanged()) return loadDrive(); } catch (e) {}
   return null;
 }
 async function saveDrive(db) {
-  if (await remoteChanged()) {
-    setStatus('conflict');
-    return;
-  }
+  if (await remoteChanged()) { setStatus('conflict'); return; }
   const r = await gfetch(`${UPLOAD}/files/${fileId}?uploadType=media&fields=version`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(db) });
   if (!r.ok) throw new Error('save ' + r.status);
-  remoteVersion = (await r.json()).version;
+  setVer((await r.json()).version); ls(DIRTY_KEY, null);
 }
-export async function forceSave(db) { remoteVersion = null; const r = await gfetch(`${API}/files/${fileId}?fields=version`); remoteVersion = (await r.json()).version; return saveNow(db); }
+export async function forceSave(db) { const j = await (await gfetch(`${API}/files/${fileId}?fields=version`)).json(); setVer(j.version); return saveNow(db); }
+/* Version distante : celle que cet appareil connaissait-il encore ? (sert à envoyer les changements faits hors connexion) */
+export async function remoteVersionIsKnown() { return !(await remoteChanged()); }
+export function forgetFile() { fileId = null; ls(FILE_KEY, null); }
 
 /* ---------- Commun ---------- */
 async function saveNow(db) {
   saveTimer = null;
   saveLocal(db);
   if (store.mode !== 'drive') { setStatus('saved'); return; }
+  ls(DIRTY_KEY, '1');
+  if (!fileId) { setStatus('idle'); return; }
+  if (!hasToken()) { setStatus('error', 'auth'); return; }
   if (!navigator.onLine) { setStatus('offline'); return; }
   setStatus('saving');
   try { await saveDrive(db); if (store.status !== 'conflict') setStatus('saved'); }
