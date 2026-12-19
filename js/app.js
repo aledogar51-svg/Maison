@@ -2,6 +2,7 @@
 import { store, loadLocal, save, signIn, openDrive, createDrive, pickDrive, loadDrive, refreshIfChanged, forceSave, remoteVersionIsKnown, forgetFile } from './store.js';
 import { seed } from './data.js';
 import { Editor } from './editor.js';
+import { ICONS } from './icons.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -223,18 +224,61 @@ function renderConsos() {
 const editors = {}, pool = document.createElement('div');
 let netKind = 'internet';
 function parkEditors() { for (const k in editors) pool.appendChild(editors[k].host); }
+/* Recherche dans les schémas : « four », « lave-linge », « WC »… */
+const NETS = { internet: 'Internet', elec: 'Électricité', eau: 'Eau' };
+const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+let netQuery = '';
+function parentOf(k, n) { const l = db.nets[k].links.find(x => x.b === n.id); return l ? db.nets[k].nodes.find(x => x.id === l.a) : null; }
+function actionFor(k, n) {
+  const p = parentOf(k, n), pn = p ? p.name : '';
+  if (k === 'elec') {
+    if (n.t === 'disj') { const m = String(n.repere || '').match(/^(\d+)-(\d+)$/); return `Couper le disjoncteur ${n.calibre ? n.calibre + ' A' : ''}${m ? ` : rangée ${m[1]}, ${m[2]}${m[2] === '1' ? 'er' : 'e'} en partant de la gauche` : n.repere ? ' (repère ' + n.repere + ')' : ''}${p ? `. Pour couper toute la rangée : ${pn}` : ''}`; }
+    if (n.t === 'diff') return 'Coupe toute la rangée de disjoncteurs qui est dessous';
+    return p ? `Alimenté par : ${pn}${p.repere ? ' (' + p.repere + ')' : ''}` : '';
+  }
+  if (k === 'eau') {
+    if (n.repere && /^E[FC]/.test(n.repere)) return `Fermer la vanne ${n.repere} sur la ${pn.toLowerCase() || 'nourrice'}`;
+    if (n.t === 'vanne') return 'Fermer cette vanne coupe tout ce qui est en aval';
+    return p ? `Alimenté par : ${pn}` : '';
+  }
+  return p ? `Relié à : ${pn}` : '';
+}
+function searchNets(q) {
+  const words = norm(q).split(/\s+/).filter(Boolean), out = [];
+  if (!words.length) return out;
+  for (const k of Object.keys(NETS)) for (const n of db.nets[k].nodes) {
+    const hay = norm([n.name, n.note, n.repere, n.calibre && n.calibre + 'a', (ICONS[k][n.t] || {}).n].join(' '));
+    if (words.every(w => hay.includes(w))) out.push({ k, n });
+  }
+  return out;
+}
 function renderReseaux() {
   view.innerHTML = `<h1>Réseaux</h1>
+    <div class="netsearch"><input id="net-q" type="search" autocomplete="off" placeholder="Que veux-tu couper ? four, lave-linge, WC…" aria-label="Rechercher dans les schémas" value="${esc(netQuery)}"><div id="net-res" class="net-res"></div></div>
     <div class="seg"><button type="button" data-n="internet">Internet</button><button type="button" data-n="elec">Électricité</button><button type="button" data-n="eau">Eau</button></div>
     <div id="ed-slot"></div>`;
-  const show = k => {
+  const show = (k, focusIds, jump = false) => {
     netKind = k; view.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', b.dataset.n === k));
     parkEditors();
     if (!editors[k]) { const host = document.createElement('div'); host.className = 'ed'; const ed = new Editor(host, k, { get: () => db.nets[k], set: v => { db.nets[k] = v; }, changed }); ed.host = host; editors[k] = ed; $('#ed-slot').appendChild(host); ed.draw(); requestAnimationFrame(() => ed.fit()); }
     else { $('#ed-slot').appendChild(editors[k].host); editors[k].draw(); }
+    const res = searchNets(netQuery).filter(r => r.k === k).map(r => r.n.id);
+    requestAnimationFrame(() => { editors[k].highlight(focusIds || res, !!(focusIds || res.length), jump); if (jump) editors[k].stage.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  };
+  const list = () => {
+    const res = searchNets(netQuery), box = $('#net-res');
+    if (!netQuery.trim()) { box.innerHTML = ''; return; }
+    box.innerHTML = res.length ? res.slice(0, 12).map((r, i) => `<button type="button" class="hit" data-i="${i}"><span class="tag">${NETS[r.k]}</span><b>${esc(r.n.name)}${r.n.qty > 1 ? ' (x' + r.n.qty + ')' : ''}</b><span class="muted small">${esc(actionFor(r.k, r.n))}</span></button>`).join('')
+      : '<p class="muted small">Rien trouvé. Vérifie le nom donné à l\'appareil dans le schéma.</p>';
+    box.querySelectorAll('.hit').forEach(b => b.onclick = () => { const r = res[b.dataset.i]; show(r.k, [r.n.id], true); });
+  };
+  $('#net-q').oninput = e => {
+    netQuery = e.target.value; list();
+    const res = searchNets(netQuery), here = res.filter(r => r.k === netKind);
+    if (!here.length && res.length) show(res[0].k); else if (editors[netKind]) editors[netKind].highlight(here.map(r => r.n.id), here.length > 0);
   };
   view.querySelectorAll('[data-n]').forEach(b => b.onclick = () => show(b.dataset.n));
-  show(netKind);
+  show(netKind); list();
 }
 
 function renderCalendrier() {

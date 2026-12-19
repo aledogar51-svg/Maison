@@ -19,7 +19,7 @@ export class Editor {
   constructor(root, kind, api) {
     this.root = root; this.kind = kind; this.api = api;   // api: { get(), set(net), changed() }
     this.I = ICONS[kind]; this.L = LINKS[kind];
-    this.sel = null; this.multi = new Set(); this.tool = 'sel'; this.linkFrom = null; this.hist = []; this.Z = 1; this.multiTap = false;
+    this.sel = null; this.multi = new Set(); this.tool = 'sel'; this.linkFrom = null; this.hist = []; this.Z = 1; this.multiTap = false; this.hl = new Set(); this.hlNodes = new Set(); this.hlLinks = new Set();
     this.build();
   }
   get S() { return this.api.get(); }
@@ -126,11 +126,13 @@ export class Editor {
       /* Internet : traits droits. Électricité et eau : traits à angle droit, comme un vrai synoptique. */
       let pts = fan[l.id] || `${x1},${y1} ${x2},${y2}`;
       if (!fan[l.id] && this.kind !== 'internet') { const vert = !this.horiz(a) && Math.abs(y2 - y1) >= Math.abs(x2 - x1) * 0.4; if (vert) { const ym = Math.round((y1 + y2) / 2); pts = `${x1},${y1} ${x1},${ym} ${x2},${ym} ${x2},${y2}`; } else { const xm = Math.round((x1 + x2) / 2); pts = `${x1},${y1} ${xm},${y1} ${xm},${y2} ${x2},${y2}`; } }
-      h += `<g data-l="${l.id}" style="cursor:pointer"><polyline points="${pts}" fill="none" stroke="${on ? '#ffb400' : 'transparent'}" stroke-opacity="${on ? .45 : 1}" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><polyline points="${pts}" fill="none" stroke="${cl ? cl.c : ty.c}" stroke-width="${ty.w + (cl ? 1 : 0)}" ${ty.dash ? 'stroke-dasharray="8 6"' : ''} stroke-linecap="round" stroke-linejoin="round"/></g>`;
+      const dim = this.hl.size && !this.hlLinks.has(l.id);
+      h += `<g data-l="${l.id}" style="cursor:pointer" opacity="${dim ? .15 : 1}"><polyline points="${pts}" fill="none" stroke="${on ? '#ffb400' : 'transparent'}" stroke-opacity="${on ? .45 : 1}" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><polyline points="${pts}" fill="none" stroke="${cl ? cl.c : ty.c}" stroke-width="${ty.w + (cl ? 1 : 0)}" ${ty.dash ? 'stroke-dasharray="8 6"' : ''} stroke-linecap="round" stroke-linejoin="round"/></g>`;
     }
     for (const n of this.S.nodes) {
       const i = this.icon(n), on = (this.sel?.k === 'n' && this.sel.id === n.id) || this.multi.has(n.id) || this.linkFrom === n.id, s = this.sub(n);
-      h += `<g data-n="${n.id}" style="cursor:${this.tool === 'sel' ? 'grab' : 'crosshair'}">${on ? `<rect x="${n.x - 8}" y="${n.y - 8}" width="${i.w + 16}" height="${i.h + 16}" rx="10" fill="none" stroke="${this.linkFrom === n.id ? '#ffb400' : '#e6261f'}" stroke-width="2.5" stroke-dasharray="5 4"/>` : ''}<rect x="${n.x}" y="${n.y}" width="${i.w}" height="${i.h}" fill="transparent"/><svg x="${n.x}" y="${n.y}" width="${i.w}" height="${i.h}" viewBox="${i.v}" ${ATTR}>${i.b}</svg><text x="${n.x + i.w / 2}" y="${this.isBar(n) ? n.y - 8 : n.y + i.h + 22}" text-anchor="middle" font-size="16" font-weight="600" fill="var(--ink)">${esc(this.label(n))}</text>${s ? `<text x="${n.x + i.w / 2}" y="${n.y + i.h + 40}" text-anchor="middle" font-size="13" fill="var(--muted)">${esc(s)}</text>` : ''}</g>`;
+      const hit = this.hl.has(n.id), dimN = this.hl.size && !this.hlNodes.has(n.id);
+      h += `<g data-n="${n.id}" style="cursor:${this.tool === 'sel' ? 'grab' : 'crosshair'}" opacity="${dimN ? .25 : 1}">${hit ? `<rect x="${n.x - 16}" y="${n.y - 14}" width="${i.w + 32}" height="${i.h + (s ? 62 : 46)}" rx="14" fill="#ffb400" fill-opacity=".3" stroke="#ffb400" stroke-width="4"/>` : ''}${on ? `<rect x="${n.x - 8}" y="${n.y - 8}" width="${i.w + 16}" height="${i.h + 16}" rx="10" fill="none" stroke="${this.linkFrom === n.id ? '#ffb400' : '#e6261f'}" stroke-width="2.5" stroke-dasharray="5 4"/>` : ''}<rect x="${n.x}" y="${n.y}" width="${i.w}" height="${i.h}" fill="transparent"/><svg x="${n.x}" y="${n.y}" width="${i.w}" height="${i.h}" viewBox="${i.v}" ${ATTR}>${i.b}</svg><text x="${n.x + i.w / 2}" y="${this.isBar(n) ? n.y - 8 : n.y + i.h + 22}" text-anchor="middle" font-size="16" font-weight="600" fill="var(--ink)">${esc(this.label(n))}</text>${s ? `<text x="${n.x + i.w / 2}" y="${n.y + i.h + 40}" text-anchor="middle" font-size="13" fill="var(--muted)">${esc(s)}</text>` : ''}</g>`;
     }
     if (this.band) { const b = this.band; h += `<rect x="${Math.min(b.x0, b.x1)}" y="${Math.min(b.y0, b.y1)}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}" fill="#0a5cff" fill-opacity=".08" stroke="#0a5cff" stroke-width="1.5" stroke-dasharray="6 4"/>`; }
     this.cv.innerHTML = h; this.props();
@@ -228,6 +230,15 @@ export class Editor {
       }
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  }
+  /* Recherche : met en surbrillance les éléments trouvés et le chemin qui les alimente (disjoncteur, différentiel, vanne…). */
+  highlight(ids, focus = true, zoomIn = false) {
+    if (zoomIn && this.Z < 0.8) this.Z = 0.8;
+    this.hl = new Set(ids); this.hlNodes = new Set(ids); this.hlLinks = new Set();
+    const todo = [...ids], seen = new Set();
+    while (todo.length) { const id = todo.pop(); if (seen.has(id)) continue; seen.add(id); for (const l of this.S.links) if (l.b === id) { this.hlLinks.add(l.id); this.hlNodes.add(l.a); todo.push(l.a); } }
+    this.draw();
+    if (focus && ids.length) { const n = this.node(ids[0]); if (n) { const [cx, cy] = this.ctr(n); this.stage.scrollTo({ left: cx * this.Z - this.stage.clientWidth / 2, top: cy * this.Z - this.stage.clientHeight / 2, behavior: 'smooth' }); } }
   }
   refresh() { this.sel = null; this.multi = new Set(); this.draw(); }
 }

@@ -91,3 +91,7 @@ details.dx{border-top:1px solid var(--line);padding:8px 0}details.dx summary{cur
 .x-txt{margin-top:10px;color:var(--warn);border-color:transparent;padding:0}
 .hrow2{border-top:1px solid var(--line);margin-top:10px}
 #d-add{align-self:flex-start;margin-top:10px}
+.netsearch{margin:6px 0 4px;max-width:720px}.netsearch input{font-size:17px;min-height:48px;border-width:2px}
+.net-res{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.net-res .hit{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;text-align:left;justify-content:start;align-items:center;height:auto;padding:10px 12px;border-color:#ffb400;background:color-mix(in srgb,#ffb400 10%,var(--card))}
+.net-res .hit .tag{grid-row:span 2;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--panel)}
