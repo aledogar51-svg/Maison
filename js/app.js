@@ -26,7 +26,6 @@ const num = (v, dec = 0) => Number(v).toLocaleString('fr-FR', { maximumFractionD
 function migrate(d) {
   const s = seed();
   delete d.decheterie;
-  if (d.linky && d.linky.token) { delete d.linky.token; delete d.linky.prm; d.linky.error = ''; d.linky.lastTry = ''; }  /* le token vit désormais dans le script Google */
   for (const k of Object.keys(s)) if (d[k] === undefined) d[k] = s[k];
   for (const k of Object.keys(s.nets)) if (!d.nets[k]) d.nets[k] = s.nets[k];
   /* Si le schéma d'eau est encore l'exemple d'origine (jamais modifié), on le remplace par ta vraie nourrice. */
@@ -384,9 +383,9 @@ function renderReglages() {
       ${store.mode === 'drive' ? `<p>Les données sont sur Google Drive, dans le fichier « suivi-maison-donnees.json ». Tout ce que l'un modifie, l'autre le voit.</p>${store.me ? `<p class="muted small">Compte : ${esc(store.me)}</p>` : ''}<div class="row"><button type="button" id="s-sync">Synchroniser maintenant</button><button type="button" id="s-file">Changer de fichier</button></div>`
         : `<p>Mode local : les données restent dans ce navigateur, sur cet appareil. Pour les partager entre ton PC, ton téléphone et celui de ta femme, ajoute l'identifiant Google dans <code>js/config.js</code> (voir le README).</p>`}</div>
     <form class="card" id="f-lk"><b>Linky automatique</b>
-      <p class="muted small">L'appli passe par ton script Google « relais Linky », qui garde ton token Conso API (voir le README, partie Linky). Colle ici l'adresse du script et sa clé.</p>
+      <p class="muted small">L'appli demande ta consommation à Conso API en passant par ton script Google « relais Linky ». Le token est rangé avec tes données (cet appareil et ton fichier Drive privé), jamais sur GitHub.</p>
       <label for="lk-u">Adresse du script (se termine par /exec)</label><input id="lk-u" type="url" autocomplete="off" value="${esc(db.linky?.url || '')}" placeholder="https://script.google.com/macros/s/…/exec">
-      <label for="lk-c">Clé du script</label><div class="pw"><input id="lk-c" class="secret" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(db.linky?.cle || '')}"><button type="button" id="lk-eye">Afficher</button></div>
+      <label for="lk-t">Token Conso API</label><div class="pw"><input id="lk-t" class="secret" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(db.linky?.token || '')}"><button type="button" id="lk-eye">Afficher</button></div>
       <p class="muted small">${db.linky?.url ? `${Object.keys(db.linky.days || {}).length} jours récupérés${db.linky.lastOk ? ' · dernière récupération ' + relDay(parse(db.linky.lastOk)) : ''}` : ''}</p>
       ${db.linky?.error ? `<p class="err">${esc(db.linky.error)}</p>` : ''}
       <div class="row"><button type="submit">Enregistrer et récupérer</button>${db.linky?.url ? '<button type="button" id="lk-del">Retirer</button>' : ''}</div><p class="ok small" id="lk-ok"></p></form>
@@ -400,12 +399,12 @@ function renderReglages() {
       <div class="row"><button type="button" id="s-exp">Télécharger une copie</button><label class="btn" for="s-imp">Charger une copie</label><input id="s-imp" type="file" accept=".json,application/json" hidden></div><p class="err" id="s-err"></p></div>
     <div class="card"><b>Schémas de départ</b><p class="muted small">Recharge un schéma tel que préparé au départ (ton travail sur ce schéma est remplacé ; « Annuler » ne fonctionne pas ici, pense à télécharger une copie avant).</p><div class="row"><button type="button" id="s-ex-eau">Nourrice d'eau (photo du 19/12)</button><button type="button" id="s-ex-elec">Tableau électrique (photo du 19/12)</button></div></div>
   </section></div>`;
-  $('#lk-eye').onclick = e => { const i = $('#lk-c'); i.classList.toggle('secret'); e.target.textContent = i.classList.contains('secret') ? 'Afficher' : 'Masquer'; };
+  $('#lk-eye').onclick = e => { const i = $('#lk-t'); i.classList.toggle('secret'); e.target.textContent = i.classList.contains('secret') ? 'Afficher' : 'Masquer'; };
   $('#f-lk').onsubmit = async e => {
-    e.preventDefault(); const u = $('#lk-u').value.trim(), c = $('#lk-c').value.trim();
+    e.preventDefault(); const u = $('#lk-u').value.trim(), t = $('#lk-t').value.trim();
     if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(u)) { $('#lk-ok').textContent = ''; showErr('L\'adresse doit ressembler à https://script.google.com/macros/s/…/exec'); return; }
-    if (!c) { showErr('Indique la clé choisie dans le script.'); return; }
-    db.linky = Object.assign(db.linky || {}, { url: u, cle: c, error: '' }); delete db.linky.token; delete db.linky.prm;
+    if (t.split('.').length !== 3) { showErr('Le token semble incomplet : recopie-le en entier depuis conso.boris.sh.'); return; }
+    db.linky = Object.assign(db.linky || {}, { url: u, token: t, error: '' }); delete db.linky.cle;
     $('#lk-ok').textContent = 'Récupération en cours…';
     await linkySync(db, true); changed(); renderReglages();
     $('#lk-ok').textContent = db.linky.error ? '' : `${Object.keys(db.linky.days || {}).length} jours de consommation récupérés.`;

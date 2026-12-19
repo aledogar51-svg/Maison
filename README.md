@@ -59,19 +59,16 @@ L'appli reste en **v1** et le deuxième chiffre monte à chaque mise à jour : 1
 
 ## Linky automatique (électricité)
 
-Conso API (conso.boris.sh) refuse les appels faits directement depuis une page web. L'appli passe donc par un petit **script Google** qui tourne sur ton compte, garde ton token et fait la demande à sa place. Une seule demande par jour, partagée entre vos appareils.
+Conso API (conso.boris.sh) refuse les appels faits directement depuis une page web. L'appli passe donc par un petit **script Google** qui transmet la demande. Le script ne contient aucun secret : le token est collé dans l'appli et rangé avec tes données.
 
-1. Ouvre <https://script.google.com>, puis **Nouveau projet**. Renomme-le « Ma maison – relais Linky ».
-2. Efface le contenu de `Code.gs` et colle tout le fichier `outils/linky-script.gs` de ce dépôt. Enregistre.
-3. **Paramètres du projet** (roue dentée) › **Propriétés du script** › ajoute :
-   - `TOKEN` : ton token Conso API ;
-   - `CLE` : un mot de passe de ton choix (par exemple 4 mots au hasard).
-4. Pour vérifier : choisis la fonction `testerLinky` en haut et clique sur **Exécuter**. Autorise le script la première fois. Le journal doit afficher `"status":200` et tes consommations.
-5. **Déployer › Nouveau déploiement** › type **Application Web** :
+1. Ouvre <https://script.google.com> (sur téléphone : menu Chrome › **Version pour ordinateur**), puis **Nouveau projet**.
+2. Efface le contenu de `Code.gs` et colle tout le fichier [`outils/linky-script.gs`](https://raw.githubusercontent.com/aledogar51-svg/Maison/main/outils/linky-script.gs). Enregistre (icône disquette).
+3. **Déployer › Nouveau déploiement** › roue dentée › **Application Web** :
    - Exécuter en tant que : **Moi** ;
-   - Qui peut accéder : **Tout le monde** (la clé protège l'accès).
-   Copie l'**URL de l'application Web** (elle finit par `/exec`).
-6. Dans l'appli : **Réglages › Linky automatique**, colle l'adresse et la clé, puis **Enregistrer et récupérer**.
+   - Qui peut accéder : **Tout le monde**.
+   Clique sur **Déployer**, puis **Autoriser l'accès** (choisis ton compte › Paramètres avancés › Accéder au projet › Autoriser).
+4. Copie l'**URL de l'application Web** (elle finit par `/exec`).
+5. Dans l'appli : **Réglages › Linky automatique**, colle l'adresse et ton token Conso API, puis **Enregistrer et récupérer**.
 
 Si tu modifies le script plus tard : **Déployer › Gérer les déploiements** › crayon › Version : **Nouvelle version**, pour garder la même adresse.
 
