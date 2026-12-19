@@ -80,6 +80,25 @@ export class Editor {
     if (Math.abs(by - ay) > Math.abs(bx - ax) * 0.4) return by > ay ? [ax, a.y + ia.h + below(a), bx, b.y - 4] : [ax, a.y - 4, bx, b.y + ib.h + below(b)];
     return bx > ax ? [a.x + ia.w + 4, ay, b.x - 4, by] : [a.x - 4, ay, b.x + ib.w + 4, by];
   }
+  isBar(n) { return /^nourrice/.test(n.t); }
+  /* Départs d'une nourrice : chaque tuyau part de son propre piquage, et les tracés s'emboîtent sans se croiser. */
+  fanRoutes() {
+    const out = {}, by = {};
+    for (const l of this.S.links) { const a = this.node(l.a), b = this.node(l.b); if (a && b && this.isBar(a) && b.y > a.y + this.icon(a).h) (by[a.id] ||= []).push([l, b]); }
+    for (const id in by) {
+      const a = this.node(id), ia = this.icon(a), list = by[id].sort((p, q) => this.ctr(p[1])[0] - this.ctr(q[1])[0]), n = list.length, sy = a.y + ia.h;
+      const tyMin = Math.min(...list.map(([, b]) => b.y - 4)), xs = list.map((_, i) => a.x + 12 + (i + 0.5) * (ia.w - 24) / n), txs = list.map(([, b]) => this.ctr(b)[0]);
+      const left = list.map((_, i) => i).filter(i => txs[i] < xs[i] - 3), right = list.map((_, i) => i).filter(i => txs[i] > xs[i] + 3);
+      const step = Math.max(6, Math.min(16, (tyMin - 24 - sy) / (Math.max(left.length, right.length) + 1)));
+      list.forEach(([l, b], i) => {
+        const sx = Math.round(xs[i]), tx = txs[i], ty = b.y - 4;
+        let ym = null; const li = left.indexOf(i), ri = right.indexOf(i);
+        if (li >= 0) ym = sy + step * (left.length - li); else if (ri >= 0) ym = sy + step * (ri + 1);
+        out[l.id] = ym == null ? `${sx},${sy} ${sx},${ty}` : `${sx},${sy} ${sx},${Math.round(ym)} ${tx},${Math.round(ym)} ${tx},${ty}`;
+      });
+    }
+    return out;
+  }
   label(n) { return n.name + (n.qty > 1 ? ' (x' + n.qty + ')' : ''); }
   sub(n) {
     if (this.kind === 'elec' && n.calibre) return n.calibre + ' A' + (n.repere ? ' · ' + n.repere : '');
@@ -91,17 +110,18 @@ export class Editor {
     const [W, H] = this.size(); const Z = this.Z;
     this.cv.setAttribute('viewBox', `0 0 ${W} ${H}`); this.cv.setAttribute('width', W * Z); this.cv.setAttribute('height', H * Z);
     let h = '';
+    const fan = this.fanRoutes();
     for (const l of this.S.links) {
       const a = this.node(l.a), b = this.node(l.b); if (!a || !b) continue;
       const [x1, y1, x2, y2] = this.ends(a, b), on = this.sel?.k === 'l' && this.sel.id === l.id, ty = this.L[l.k] || Object.values(this.L)[0], cl = COL[l.col];
       /* Internet : traits droits. Électricité et eau : traits à angle droit, comme un vrai synoptique. */
-      let pts = `${x1},${y1} ${x2},${y2}`;
-      if (this.kind !== 'internet') { const vert = Math.abs(y2 - y1) >= Math.abs(x2 - x1) * 0.4; if (vert) { const ym = Math.round((y1 + y2) / 2); pts = `${x1},${y1} ${x1},${ym} ${x2},${ym} ${x2},${y2}`; } else { const xm = Math.round((x1 + x2) / 2); pts = `${x1},${y1} ${xm},${y1} ${xm},${y2} ${x2},${y2}`; } }
+      let pts = fan[l.id] || `${x1},${y1} ${x2},${y2}`;
+      if (!fan[l.id] && this.kind !== 'internet') { const vert = Math.abs(y2 - y1) >= Math.abs(x2 - x1) * 0.4; if (vert) { const ym = Math.round((y1 + y2) / 2); pts = `${x1},${y1} ${x1},${ym} ${x2},${ym} ${x2},${y2}`; } else { const xm = Math.round((x1 + x2) / 2); pts = `${x1},${y1} ${xm},${y1} ${xm},${y2} ${x2},${y2}`; } }
       h += `<g data-l="${l.id}" style="cursor:pointer"><polyline points="${pts}" fill="none" stroke="${on ? '#ffb400' : 'transparent'}" stroke-opacity="${on ? .45 : 1}" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><polyline points="${pts}" fill="none" stroke="${cl ? cl.c : ty.c}" stroke-width="${ty.w + (cl ? 1 : 0)}" ${ty.dash ? 'stroke-dasharray="8 6"' : ''} stroke-linecap="round" stroke-linejoin="round"/></g>`;
     }
     for (const n of this.S.nodes) {
       const i = this.icon(n), on = (this.sel?.k === 'n' && this.sel.id === n.id) || this.multi.has(n.id) || this.linkFrom === n.id, s = this.sub(n);
-      h += `<g data-n="${n.id}" style="cursor:${this.tool === 'sel' ? 'grab' : 'crosshair'}">${on ? `<rect x="${n.x - 8}" y="${n.y - 8}" width="${i.w + 16}" height="${i.h + 16}" rx="10" fill="none" stroke="${this.linkFrom === n.id ? '#ffb400' : '#e6261f'}" stroke-width="2.5" stroke-dasharray="5 4"/>` : ''}<rect x="${n.x}" y="${n.y}" width="${i.w}" height="${i.h}" fill="transparent"/><svg x="${n.x}" y="${n.y}" width="${i.w}" height="${i.h}" viewBox="${i.v}" ${ATTR}>${i.b}</svg><text x="${n.x + i.w / 2}" y="${n.y + i.h + 22}" text-anchor="middle" font-size="16" font-weight="600" fill="var(--ink)">${esc(this.label(n))}</text>${s ? `<text x="${n.x + i.w / 2}" y="${n.y + i.h + 40}" text-anchor="middle" font-size="13" fill="var(--muted)">${esc(s)}</text>` : ''}</g>`;
+      h += `<g data-n="${n.id}" style="cursor:${this.tool === 'sel' ? 'grab' : 'crosshair'}">${on ? `<rect x="${n.x - 8}" y="${n.y - 8}" width="${i.w + 16}" height="${i.h + 16}" rx="10" fill="none" stroke="${this.linkFrom === n.id ? '#ffb400' : '#e6261f'}" stroke-width="2.5" stroke-dasharray="5 4"/>` : ''}<rect x="${n.x}" y="${n.y}" width="${i.w}" height="${i.h}" fill="transparent"/><svg x="${n.x}" y="${n.y}" width="${i.w}" height="${i.h}" viewBox="${i.v}" ${ATTR}>${i.b}</svg><text x="${n.x + i.w / 2}" y="${this.isBar(n) ? n.y - 8 : n.y + i.h + 22}" text-anchor="middle" font-size="16" font-weight="600" fill="var(--ink)">${esc(this.label(n))}</text>${s ? `<text x="${n.x + i.w / 2}" y="${n.y + i.h + 40}" text-anchor="middle" font-size="13" fill="var(--muted)">${esc(s)}</text>` : ''}</g>`;
     }
     if (this.band) { const b = this.band; h += `<rect x="${Math.min(b.x0, b.x1)}" y="${Math.min(b.y0, b.y1)}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}" fill="#0a5cff" fill-opacity=".08" stroke="#0a5cff" stroke-width="1.5" stroke-dasharray="6 4"/>`; }
     this.cv.innerHTML = h; this.props();

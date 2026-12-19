@@ -25,6 +25,9 @@ function migrate(d) {
   delete d.decheterie;
   for (const k of Object.keys(s)) if (d[k] === undefined) d[k] = s[k];
   for (const k of Object.keys(s.nets)) if (!d.nets[k]) d.nets[k] = s.nets[k];
+  /* Si le schéma d'eau est encore l'exemple d'origine (jamais modifié), on le remplace par ta vraie nourrice. */
+  const w = d.nets.eau;
+  if (w && w.nodes.length === 13 && w.nodes.some(n => n.note === 'Exemple à remplacer par ta nourrice') && w.nodes.some(n => n.name === 'Réducteur 3 bar')) d.nets.eau = s.nets.eau;
   return d;
 }
 function changed() { save(db); }
@@ -323,12 +326,12 @@ function renderReglages() {
   </section><section class="col">
     <div class="card"><b>Sauvegarde</b><p class="muted small">Télécharge une copie de toutes tes données, ou recharge une copie.</p>
       <div class="row"><button type="button" id="s-exp">Télécharger une copie</button><label class="btn" for="s-imp">Charger une copie</label><input id="s-imp" type="file" accept=".json,application/json" hidden></div><p class="err" id="s-err"></p></div>
-    <div class="card"><b>Repartir des exemples</b><p class="muted small">Remet les schémas électricité et eau d'exemple (ton réseau internet est gardé).</p><button type="button" id="s-ex">Remettre les exemples</button></div>
+    <div class="card"><b>Schémas de départ</b><p class="muted small">Recharge un schéma tel que préparé au départ (ton travail sur ce schéma est remplacé ; « Annuler » ne fonctionne pas ici, pense à télécharger une copie avant).</p><div class="row"><button type="button" id="s-ex-eau">Nourrice d'eau (photo du 19/12)</button><button type="button" id="s-ex-elec">Tableau électrique (exemple)</button></div></div>
   </section></div>`;
   $('#f-tar').onsubmit = e => { e.preventDefault(); db.tarifs.elec = $('#t-e').value; db.tarifs.eau = $('#t-w').value; changed(); $('#t-ok').textContent = 'Tarifs enregistrés.'; };
   $('#s-exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' })); a.download = `suivi-maison-${ymd(today())}.json`; a.click(); };
   $('#s-imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const o = JSON.parse(await f.text()); if (!o.nets) throw 0; db = migrate(o); resetEditors(); changed(); route(); } catch (x) { $('#s-err').textContent = "Ce fichier n'est pas une sauvegarde de l'appli."; } };
-  $('#s-ex').onclick = () => { const s = seed(); db.nets.elec = s.nets.elec; db.nets.eau = s.nets.eau; resetEditors(); changed(); route(); };
+  for (const k of ['eau', 'elec']) $('#s-ex-' + k).onclick = () => { db.nets[k] = seed().nets[k]; resetEditors(); changed(); location.hash = '#reseaux'; netKind = k; route(); };
   $('#s-sync') && ($('#s-sync').onclick = () => syncNow(true));
   $('#s-file') && ($('#s-file').onclick = () => { forgetFile(); askFile(); });
 }
