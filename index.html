@@ -37,5 +37,20 @@
 </nav>
 <script type="module">import { VERSION } from "./js/version.js"; document.getElementById("ver").textContent = "v" + VERSION;</script>
 <script type="module" src="js/app.js"></script>
+<script>
+/* Filet de sécurité : si l'appli n'a pas démarré (fichiers de deux versions mélangés pendant une mise à jour…), proposer de réparer. */
+setTimeout(function () {
+  if (window.__maisonOk) return;
+  var b = document.getElementById('banner');
+  b.innerHTML = '<span>L\'appli n\'a pas pu démarrer, sans doute à cause d\'une mise à jour en cours. Tes données ne sont pas touchées.</span><button type="button" id="fix">Réparer et recharger</button>';
+  b.hidden = false;
+  document.getElementById('fix').onclick = function () {
+    var p = [];
+    if ('serviceWorker' in navigator) p.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+    if (window.caches) p.push(caches.keys().then(function (k) { return Promise.all(k.map(function (x) { return caches.delete(x); })); }));
+    Promise.all(p).finally(function () { location.reload(); });
+  };
+}, 5000);
+</script>
 </body>
 </html>
