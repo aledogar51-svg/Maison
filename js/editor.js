@@ -77,13 +77,22 @@ export class Editor {
   ends(a, b) {
     const ia = this.icon(a), ib = this.icon(b), [ax, ay] = this.ctr(a), [bx, by] = this.ctr(b);
     const below = x => 32 + (this.sub(x) ? 18 : 0);
-    if (Math.abs(by - ay) > Math.abs(bx - ax) * 0.4) return by > ay ? [ax, a.y + ia.h + below(a), bx, b.y - 4] : [ax, a.y - 4, bx, b.y + ib.h + below(b)];
+    if (!this.horiz(a) && Math.abs(by - ay) > Math.abs(bx - ax) * 0.4) return by > ay ? [ax, a.y + ia.h + below(a), bx, b.y - 4] : [ax, a.y - 4, bx, b.y + ib.h + below(b)];
     return bx > ax ? [a.x + ia.w + 4, ay, b.x - 4, by] : [a.x - 4, ay, b.x + ib.w + 4, by];
   }
+  horiz(n) { return n.t === 'disjgen'; }
   isBar(n) { return /^nourrice/.test(n.t); }
   /* Départs d'une nourrice : chaque tuyau part de son propre piquage, et les tracés s'emboîtent sans se croiser. */
   fanRoutes() {
     const out = {}, by = {};
+    /* Différentiel : un peigne comme sur un rail. Le tronc sort à droite du différentiel puis dessert chaque disjoncteur par le haut. */
+    const comb = {};
+    for (const l of this.S.links) { const a = this.node(l.a), b = this.node(l.b); if (a && b && a.t === 'diff' && b.y > a.y + this.icon(a).h / 2) (comb[a.id] ||= []).push([l, b]); }
+    for (const id in comb) {
+      const a = this.node(id), ia = this.icon(a), sx = a.x + ia.w + 4, sy = Math.round(a.y + ia.h / 2), tx0 = a.x + ia.w + 28;
+      const bus = Math.round(Math.min(...comb[id].map(([, b]) => b.y)) - 26);
+      for (const [l, b] of comb[id]) { const tx = Math.round(this.ctr(b)[0]); out[l.id] = `${sx},${sy} ${tx0},${sy} ${tx0},${bus} ${tx},${bus} ${tx},${b.y - 4}`; }
+    }
     for (const l of this.S.links) { const a = this.node(l.a), b = this.node(l.b); if (a && b && this.isBar(a) && b.y > a.y + this.icon(a).h) (by[a.id] ||= []).push([l, b]); }
     for (const id in by) {
       const a = this.node(id), ia = this.icon(a), list = by[id].sort((p, q) => this.ctr(p[1])[0] - this.ctr(q[1])[0]), n = list.length, sy = a.y + ia.h;
@@ -116,7 +125,7 @@ export class Editor {
       const [x1, y1, x2, y2] = this.ends(a, b), on = this.sel?.k === 'l' && this.sel.id === l.id, ty = this.L[l.k] || Object.values(this.L)[0], cl = COL[l.col];
       /* Internet : traits droits. Électricité et eau : traits à angle droit, comme un vrai synoptique. */
       let pts = fan[l.id] || `${x1},${y1} ${x2},${y2}`;
-      if (!fan[l.id] && this.kind !== 'internet') { const vert = Math.abs(y2 - y1) >= Math.abs(x2 - x1) * 0.4; if (vert) { const ym = Math.round((y1 + y2) / 2); pts = `${x1},${y1} ${x1},${ym} ${x2},${ym} ${x2},${y2}`; } else { const xm = Math.round((x1 + x2) / 2); pts = `${x1},${y1} ${xm},${y1} ${xm},${y2} ${x2},${y2}`; } }
+      if (!fan[l.id] && this.kind !== 'internet') { const vert = !this.horiz(a) && Math.abs(y2 - y1) >= Math.abs(x2 - x1) * 0.4; if (vert) { const ym = Math.round((y1 + y2) / 2); pts = `${x1},${y1} ${x1},${ym} ${x2},${ym} ${x2},${y2}`; } else { const xm = Math.round((x1 + x2) / 2); pts = `${x1},${y1} ${xm},${y1} ${xm},${y2} ${x2},${y2}`; } }
       h += `<g data-l="${l.id}" style="cursor:pointer"><polyline points="${pts}" fill="none" stroke="${on ? '#ffb400' : 'transparent'}" stroke-opacity="${on ? .45 : 1}" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/><polyline points="${pts}" fill="none" stroke="${cl ? cl.c : ty.c}" stroke-width="${ty.w + (cl ? 1 : 0)}" ${ty.dash ? 'stroke-dasharray="8 6"' : ''} stroke-linecap="round" stroke-linejoin="round"/></g>`;
     }
     for (const n of this.S.nodes) {

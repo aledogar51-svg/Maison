@@ -36,6 +36,8 @@ plaque:{n:'Plaque de cuisson',w:90,h:60,v:'0 0 90 60',b:"<rect x='4' y='8' width
 lavelinge:{n:'Lave-linge',w:80,h:90,v:'0 0 80 90',b:"<rect x='6' y='6' width='68' height='78' rx='6' fill='#f2f2f2'/><path d='M6 22 H74' stroke-width='1.5'/><circle cx='18' cy='14' r='3' fill='#555' stroke='none'/><circle cx='40' cy='52' r='22' fill='#fff'/><circle cx='40' cy='52' r='15' fill='#B5D4F4'/>"},
 chauffeeau:{n:'Chauffe-eau',w:60,h:100,v:'0 0 60 100',b:"<rect x='8' y='6' width='44' height='86' rx='18' fill='#f2f2f2'/><rect x='20' y='30' width='20' height='8' rx='3' fill='#E24B4A'/><path d='M22 92 V98 M38 92 V98' stroke-width='3'/>"},
 vmc:{n:'VMC',w:80,h:80,v:'0 0 80 80',b:"<rect x='6' y='6' width='68' height='68' rx='8' fill='#f2f2f2'/><circle cx='40' cy='40' r='24' fill='#fff'/><path d='M40 40 Q40 20 52 22 Q48 34 40 40 Q60 40 58 52 Q46 48 40 40 Q40 60 28 58 Q32 46 40 40 Q20 40 22 28 Q34 32 40 40' fill='#B5D4F4'/>"},
+contacteur:{n:'Contacteur heures creuses',w:50,h:80,v:'0 0 50 80',b:"<rect x='4' y='4' width='42' height='72' rx='3' fill='#fff'/><rect x='16' y='18' width='18' height='26' rx='2' fill='#222'/><rect x='19' y='21' width='12' height='10' fill='#888' stroke='none'/><circle cx='36' cy='10' r='3' fill='#E24B4A' stroke='none'/><path d='M12 56 H38 M12 64 H30' stroke-width='1.5'/>"},
+prisemod:{n:'Prise modulaire',w:60,h:80,v:'0 0 60 80',b:"<rect x='4' y='4' width='52' height='72' rx='3' fill='#fff'/><circle cx='30' cy='38' r='17' fill='#f2f2f2'/><circle cx='24' cy='38' r='2.5' fill='#333' stroke='none'/><circle cx='36' cy='38' r='2.5' fill='#333' stroke='none'/>"},
 volet:INET.volet,
 autre:{n:'Autre',w:70,h:70,v:'0 0 110 110',b:INET.unknown.b}
 };

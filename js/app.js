@@ -28,6 +28,9 @@ function migrate(d) {
   /* Si le schéma d'eau est encore l'exemple d'origine (jamais modifié), on le remplace par ta vraie nourrice. */
   const w = d.nets.eau;
   if (w && w.nodes.length === 13 && w.nodes.some(n => n.note === 'Exemple à remplacer par ta nourrice') && w.nodes.some(n => n.name === 'Réducteur 3 bar')) d.nets.eau = s.nets.eau;
+  /* Tableau électrique encore à l'état d'exemple : on met ton vrai tableau. */
+  const el = d.nets.elec;
+  if (el && el.nodes.some(n => n.name === 'Différentiel type A') && el.nodes.some(n => n.note === 'Exemple à remplacer par ton tableau') && el.nodes.length === 10) d.nets.elec = s.nets.elec;
   /* Première version de la nourrice (avant tes précisions du 19/12), jamais modifiée : on la remplace aussi. */
   const v4 = 'Arrivée eau froide|Nourrice eau froide|À identifier|À identifier|Lave-linge|À identifier|WC|À identifier|Évier|Sortie en bout|Chauffe-eau|Nourrice eau chaude|À identifier|À identifier|Lavabo|À identifier';
   if (w && w.nodes.map(n => n.name).join('|') === v4) d.nets.eau = s.nets.eau;
@@ -329,7 +332,7 @@ function renderReglages() {
   </section><section class="col">
     <div class="card"><b>Sauvegarde</b><p class="muted small">Télécharge une copie de toutes tes données, ou recharge une copie.</p>
       <div class="row"><button type="button" id="s-exp">Télécharger une copie</button><label class="btn" for="s-imp">Charger une copie</label><input id="s-imp" type="file" accept=".json,application/json" hidden></div><p class="err" id="s-err"></p></div>
-    <div class="card"><b>Schémas de départ</b><p class="muted small">Recharge un schéma tel que préparé au départ (ton travail sur ce schéma est remplacé ; « Annuler » ne fonctionne pas ici, pense à télécharger une copie avant).</p><div class="row"><button type="button" id="s-ex-eau">Nourrice d'eau (photo du 19/12)</button><button type="button" id="s-ex-elec">Tableau électrique (exemple)</button></div></div>
+    <div class="card"><b>Schémas de départ</b><p class="muted small">Recharge un schéma tel que préparé au départ (ton travail sur ce schéma est remplacé ; « Annuler » ne fonctionne pas ici, pense à télécharger une copie avant).</p><div class="row"><button type="button" id="s-ex-eau">Nourrice d'eau (photo du 19/12)</button><button type="button" id="s-ex-elec">Tableau électrique (photo du 19/12)</button></div></div>
   </section></div>`;
   $('#f-tar').onsubmit = e => { e.preventDefault(); db.tarifs.elec = $('#t-e').value; db.tarifs.eau = $('#t-w').value; changed(); $('#t-ok').textContent = 'Tarifs enregistrés.'; };
   $('#s-exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' })); a.download = `suivi-maison-${ymd(today())}.json`; a.click(); };
