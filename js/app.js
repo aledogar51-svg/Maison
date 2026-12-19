@@ -28,6 +28,9 @@ function migrate(d) {
   /* Si le schéma d'eau est encore l'exemple d'origine (jamais modifié), on le remplace par ta vraie nourrice. */
   const w = d.nets.eau;
   if (w && w.nodes.length === 13 && w.nodes.some(n => n.note === 'Exemple à remplacer par ta nourrice') && w.nodes.some(n => n.name === 'Réducteur 3 bar')) d.nets.eau = s.nets.eau;
+  /* Première version de la nourrice (avant tes précisions du 19/12), jamais modifiée : on la remplace aussi. */
+  const v4 = 'Arrivée eau froide|Nourrice eau froide|À identifier|À identifier|Lave-linge|À identifier|WC|À identifier|Évier|Sortie en bout|Chauffe-eau|Nourrice eau chaude|À identifier|À identifier|Lavabo|À identifier';
+  if (w && w.nodes.map(n => n.name).join('|') === v4) d.nets.eau = s.nets.eau;
   return d;
 }
 function changed() { save(db); }
