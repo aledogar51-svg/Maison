@@ -3,6 +3,7 @@ import { store, loadLocal, save, signIn, openDrive, createDrive, pickDrive, load
 import { seed } from './data.js';
 import { Editor } from './editor.js';
 import { ICONS } from './icons.js';
+import { linkySync, prmFromToken, tokenExpiry } from './linky.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,13 +44,16 @@ function changed() { save(db); }
 const UNIT = { elec: 'kWh', eau: 'm³' };
 /* Répartit la conso entre deux relevés sur les mois, au prorata des jours. */
 function monthly(kind) {
-  const r = [...db.conso[kind]].sort((a, b) => a.d.localeCompare(b.d)), m = {}, cov = {};
+  const r = [...db.conso[kind]].sort((a, b) => a.d.localeCompare(b.d)), m = {}, cov = {}, lm = {}, lc = {};
   for (let i = 1; i < r.length; i++) {
     const d0 = parse(r[i - 1].d), d1 = parse(r[i].d), tot = Number(r[i].v) - Number(r[i - 1].v), days = Math.round((d1 - d0) / 864e5);
     if (days <= 0 || tot < 0) continue;
     for (let d = new Date(d0); d < d1; d = addDays(d, 1)) { const k = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; m[k] = (m[k] || 0) + tot / days; cov[k] = (cov[k] || 0) + 1; }
   }
   /* On ne garde que les mois couverts à 90 % ou plus par les relevés : un mois à moitié relevé fausserait la comparaison. */
+  /* Électricité : les journées du Linky remplacent les relevés à la main quand elles couvrent le mois. */
+  if (kind === 'elec' && db.linky?.days) for (const [d, v] of Object.entries(db.linky.days)) { const k = d.slice(0, 7); lm[k] = (lm[k] || 0) + v; lc[k] = (lc[k] || 0) + 1; }
+  for (const k in lm) { const [y, mo] = k.split('-').map(Number); if (lc[k] >= new Date(y, mo, 0).getDate() * 0.9) { m[k] = lm[k]; cov[k] = lc[k]; } }
   for (const k in m) { const [y, mo] = k.split('-').map(Number); if (cov[k] < new Date(y, mo, 0).getDate() * 0.9) delete m[k]; }
   return m;
 }
@@ -145,12 +149,12 @@ function renderAccueil() {
   const nextC = db.collectes.map(c => ({ c, d: nextCollecte(c) })).filter(x => x.d).sort((a, b) => a.d - b.d).slice(0, 3);
   const consoCard = kind => {
     const m = lastMonths(kind, 6), withV = m.filter(x => x.v != null), last = withV[withV.length - 1], [c1, c2, c3] = COLORS[kind];
-    if (!withV.length) return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b></div><span class="muted">Pas encore de mois complet. Saisis ton index le 1er du mois pour voir ta conso.</span></a>`;
+    if (!withV.length) return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b></div><span class="muted">${kind === 'elec' && db.linky?.token ? 'Le Linky remplira cette carte dès la première récupération.' : 'Pas encore de mois complet. Saisis ton index le 1er du mois pour voir ta conso.'}</span>${kind === 'elec' ? linkyLine() : ''}</a>`;
     const max = Math.max(...withV.map(x => x.v));
     const delta = last.prev ? Math.round((last.v - last.prev) / last.prev * 100) : null;
     return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b><b>${num(last.v, kind === 'eau' ? 1 : 0)} ${UNIT[kind]}</b></div>
       <div class="mini">${m.map((x, i) => `<i style="height:${x.v ? Math.max(4, x.v / max * 100) : 2}%;background:${i === m.length - 1 ? c2 : c3}" title="${MOIS[x.d.getMonth()]} : ${x.v ? num(x.v) : '—'}"></i>`).join('')}</div>
-      <span class="muted">${MOIS[last.d.getMonth()]} ${last.d.getFullYear()}${delta != null ? ` · ${delta > 0 ? '+' : ''}${delta} % par rapport à l'an dernier` : ''}</span></a>`;
+      <span class="muted">${MOIS[last.d.getMonth()]} ${last.d.getFullYear()}${delta != null ? ` · ${delta > 0 ? '+' : ''}${delta} % par rapport à l'an dernier` : ''}</span>${kind === 'elec' ? linkyLine() : ''}</a>`;
   };
   view.innerHTML = `
     <h1>Bonjour</h1><p class="muted big">${fmtDay(t).replace(/^./, c => c.toUpperCase())}</p>
@@ -171,6 +175,13 @@ function renderAccueil() {
   view.querySelectorAll('[data-kind]').forEach(a => a.onclick = () => { consoKind = a.dataset.kind; });
 }
 
+/* Ligne d'état du Linky : conso d'hier, ou l'erreur à corriger. */
+function linkyLine() {
+  const L = db.linky; if (!L?.token) return '';
+  if (L.error) return `<span class="warn small">Linky : ${esc(L.error)}</span>`;
+  const ds = Object.keys(L.days || {}).sort(); if (!ds.length) return '<span class="muted small">Linky : première récupération après 8 h.</span>';
+  const d = ds[ds.length - 1]; return `<span class="small">Linky · ${relDay(parse(d)).replace(/^./, c => c.toUpperCase())} : <b>${num(L.days[d], 1)} kWh</b></span>`;
+}
 let consoKind = 'elec', consoYear = today().getFullYear(), showAll = false, onResize = null;
 addEventListener('resize', () => onResize && onResize());
 function renderConsos() {
@@ -197,6 +208,7 @@ function renderConsos() {
           <div id="chart"></div></div>
       </section>
       <section class="col">
+        ${k === 'elec' && db.linky?.token ? `<div class="card"><b>Linky automatique</b>${linkyLine()}<span class="muted small">Les journées arrivent chaque matin depuis Enedis. Les relevés à la main ne servent plus que pour les mois sans données Linky.</span></div>` : ''}
         <form class="card" id="f-rel"><b>Nouveau relevé</b>
           <label for="r-d">Date du relevé</label><input id="r-d" type="date" value="${ymd(today())}" required>
           <label for="r-v">Index du compteur (${u})</label><input id="r-v" type="number" step="any" inputmode="decimal" required placeholder="${k === 'elec' ? '12450' : '842,5'}">
@@ -369,6 +381,12 @@ function renderReglages() {
     <div class="card"><b>Stockage des données</b>
       ${store.mode === 'drive' ? `<p>Les données sont sur Google Drive, dans le fichier « suivi-maison-donnees.json ». Tout ce que l'un modifie, l'autre le voit.</p>${store.me ? `<p class="muted small">Compte : ${esc(store.me)}</p>` : ''}<div class="row"><button type="button" id="s-sync">Synchroniser maintenant</button><button type="button" id="s-file">Changer de fichier</button></div>`
         : `<p>Mode local : les données restent dans ce navigateur, sur cet appareil. Pour les partager entre ton PC, ton téléphone et celui de ta femme, ajoute l'identifiant Google dans <code>js/config.js</code> (voir le README).</p>`}</div>
+    <form class="card" id="f-lk"><b>Linky automatique (Conso API)</b>
+      <p class="muted small">Colle ici le token obtenu sur conso.boris.sh. Il est rangé avec tes données (cet appareil et ton fichier Drive privé), jamais sur GitHub.</p>
+      <label for="lk-t">Token</label><div class="pw"><input id="lk-t" type="password" autocomplete="off" value="${esc(db.linky?.token || '')}"><button type="button" id="lk-eye">Afficher</button></div>
+      <p class="muted small" id="lk-info">${db.linky?.token ? `Compteur (PRM) : ${esc(db.linky.prm || prmFromToken(db.linky.token) || '?')}${tokenExpiry(db.linky.token) ? ' · autorisation valable jusqu\'au ' + fmtDay(tokenExpiry(db.linky.token)) + ' ' + tokenExpiry(db.linky.token).getFullYear() : ''} · ${Object.keys(db.linky.days || {}).length} jours récupérés` : ''}</p>
+      ${db.linky?.error ? `<p class="err">${esc(db.linky.error)}</p>` : ''}
+      <div class="row"><button type="submit">Enregistrer et récupérer</button>${db.linky?.token ? '<button type="button" id="lk-del">Retirer le token</button>' : ''}</div><p class="ok small" id="lk-ok"></p></form>
     <form class="card" id="f-tar"><b>Tarifs (pour estimer le coût)</b>
       <label for="t-e">Prix du kWh (€)</label><input id="t-e" inputmode="decimal" value="${esc(db.tarifs.elec)}" placeholder="0,2016">
       <label for="t-w">Prix du m³ d'eau (€)</label><input id="t-w" inputmode="decimal" value="${esc(db.tarifs.eau)}" placeholder="4,30">
@@ -378,6 +396,15 @@ function renderReglages() {
       <div class="row"><button type="button" id="s-exp">Télécharger une copie</button><label class="btn" for="s-imp">Charger une copie</label><input id="s-imp" type="file" accept=".json,application/json" hidden></div><p class="err" id="s-err"></p></div>
     <div class="card"><b>Schémas de départ</b><p class="muted small">Recharge un schéma tel que préparé au départ (ton travail sur ce schéma est remplacé ; « Annuler » ne fonctionne pas ici, pense à télécharger une copie avant).</p><div class="row"><button type="button" id="s-ex-eau">Nourrice d'eau (photo du 19/12)</button><button type="button" id="s-ex-elec">Tableau électrique (photo du 19/12)</button></div></div>
   </section></div>`;
+  $('#lk-eye').onclick = e => { const i = $('#lk-t'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Afficher' : 'Masquer'; };
+  $('#f-lk').onsubmit = async e => {
+    e.preventDefault(); const t = $('#lk-t').value.trim();
+    if (!prmFromToken(t)) { $('#lk-ok').textContent = ''; $('#lk-info').textContent = "Ce token ne contient pas de numéro de compteur : vérifie que tu as tout copié."; return; }
+    db.linky = Object.assign(db.linky || {}, { token: t, prm: prmFromToken(t), error: '' }); $('#lk-ok').textContent = 'Récupération en cours…';
+    await linkySync(db, true); changed(); renderReglages();
+    $('#lk-ok').textContent = db.linky.error ? '' : `${Object.keys(db.linky.days || {}).length} jours de consommation récupérés.`;
+  };
+  $('#lk-del') && ($('#lk-del').onclick = () => { delete db.linky; changed(); renderReglages(); });
   $('#f-tar').onsubmit = e => { e.preventDefault(); db.tarifs.elec = $('#t-e').value; db.tarifs.eau = $('#t-w').value; changed(); $('#t-ok').textContent = 'Tarifs enregistrés.'; };
   $('#s-exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' })); a.download = `suivi-maison-${ymd(today())}.json`; a.click(); };
   $('#s-imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const o = JSON.parse(await f.text()); if (!o.nets) throw 0; db = migrate(o); resetEditors(); changed(); route(); } catch (x) { $('#s-err').textContent = "Ce fichier n'est pas une sauvegarde de l'appli."; } };
@@ -421,7 +448,7 @@ async function useRemote(remote, takeRemote = false) {
       ['Garder ceux de cet appareil', async () => { await forceSave(db); hideBanner(); startPolling(); }]]);
     return;
   }
-  db = migrate(remote); saveLocalOnly(); hideBanner(); resetEditors(); route(); startPolling();
+  db = migrate(remote); saveLocalOnly(); hideBanner(); resetEditors(); route(); startPolling(); autoLinky();
   chip.textContent = 'Connecté'; chip.className = 'sync saved';
 }
 function saveLocalOnly() { try { localStorage.setItem('suivi-maison-db', JSON.stringify(db)); } catch (e) {} }
@@ -438,5 +465,8 @@ function startPolling() {
 
 /* ---------- Démarrage ---------- */
 route();
+async function autoLinky() { const before = JSON.stringify(db.linky || null), added = await linkySync(db); if (JSON.stringify(db.linky || null) !== before) { changed(); if (added) route(); } }
+autoLinky();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) autoLinky(); });
 if (store.mode === 'drive') showBanner(store.hasFile ? 'Connecte-toi à Google pour synchroniser les données.' : 'Connecte-toi à Google pour partager les données entre vos appareils.', [['Se connecter', connect]]);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

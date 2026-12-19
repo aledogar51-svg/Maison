@@ -1,6 +1,6 @@
 /* Garde l'appli disponible hors connexion. Change VERSION à chaque mise à jour du code. */
-const VERSION = 'maison-v7';
-const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/store.js', 'js/editor.js', 'js/icons.js', 'js/data.js', 'js/config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
+const VERSION = 'maison-v8';
+const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/store.js', 'js/editor.js', 'js/icons.js', 'js/data.js', 'js/linky.js', 'js/config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== VERSION).map(x => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
