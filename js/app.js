@@ -1,5 +1,6 @@
 /* Suivi maison : application principale (onglets, calculs, formulaires). */
-import { store, loadLocal, save, signIn, openDrive, createDrive, pickDrive, loadDrive, refreshIfChanged, forceSave, remoteVersionIsKnown, forgetFile } from './store.js';
+import { VERSION, DATE, NOTES } from './version.js';
+import { tokenValid, store, loadLocal, save, signIn, openDrive, createDrive, pickDrive, loadDrive, refreshIfChanged, forceSave, remoteVersionIsKnown, forgetFile } from './store.js';
 import { seed } from './data.js';
 import { Editor } from './editor.js';
 import { ICONS } from './icons.js';
@@ -392,6 +393,7 @@ function renderReglages() {
       <label for="t-w">Prix du m³ d'eau (€)</label><input id="t-w" inputmode="decimal" value="${esc(db.tarifs.eau)}" placeholder="4,30">
       <button type="submit">Enregistrer</button><p class="ok small" id="t-ok"></p></form>
   </section><section class="col">
+    <div class="card"><b>Version ${VERSION}</b><span class="muted small">Mise à jour du ${DATE}</span><ul class="small notes">${NOTES.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>
     <div class="card"><b>Sauvegarde</b><p class="muted small">Télécharge une copie de toutes tes données, ou recharge une copie.</p>
       <div class="row"><button type="button" id="s-exp">Télécharger une copie</button><label class="btn" for="s-imp">Charger une copie</label><input id="s-imp" type="file" accept=".json,application/json" hidden></div><p class="err" id="s-err"></p></div>
     <div class="card"><b>Schémas de départ</b><p class="muted small">Recharge un schéma tel que préparé au départ (ton travail sur ce schéma est remplacé ; « Annuler » ne fonctionne pas ici, pense à télécharger une copie avant).</p><div class="row"><button type="button" id="s-ex-eau">Nourrice d'eau (photo du 19/12)</button><button type="button" id="s-ex-elec">Tableau électrique (photo du 19/12)</button></div></div>
@@ -430,9 +432,11 @@ async function syncNow(manual) {
   else if (manual) chip.textContent = 'À jour';
 }
 let polling = false;
-async function connect() {
+let connecting = null;
+async function connect() { return connecting ||= doConnect().finally(() => { connecting = null; }); }
+async function doConnect() {
   try {
-    await signIn('');
+    if (!tokenValid()) await signIn('');
     const remote = await openDrive();
     if (!remote) { askFile(); return; }
     await useRemote(remote);
@@ -468,5 +472,16 @@ route();
 async function autoLinky() { const before = JSON.stringify(db.linky || null), added = await linkySync(db); if (JSON.stringify(db.linky || null) !== before) { changed(); if (added) route(); } }
 autoLinky();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) autoLinky(); });
-if (store.mode === 'drive') showBanner(store.hasFile ? 'Connecte-toi à Google pour synchroniser les données.' : 'Connecte-toi à Google pour partager les données entre vos appareils.', [['Se connecter', connect]]);
+/* Google : la première fois, un bandeau pour se connecter et choisir le fichier.
+   Ensuite, plus de bouton : reconnexion directe si le jeton est encore valable,
+   sinon au premier appui n'importe où dans l'appli (Google exige un geste pour ouvrir sa fenêtre, qui se referme toute seule). */
+if (store.mode === 'drive') {
+  if (!store.hasFile) showBanner('Connecte-toi à Google pour partager les données entre vos appareils.', [['Se connecter', connect]]);
+  else if (tokenValid()) connect();
+  else {
+    chip.textContent = 'Synchro au premier appui'; chip.className = 'sync';
+    const once = () => { removeEventListener('pointerdown', once, true); connect(); };
+    addEventListener('pointerdown', once, true);
+  }
+}
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

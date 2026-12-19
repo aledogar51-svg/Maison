@@ -51,9 +51,11 @@ L'appli n'a accès qu'à ce fichier-là (accès « drive.file », comme l'appli 
 
 L'appli s'ouvre alors comme une vraie appli, et fonctionne même sans réseau (les changements sont envoyés au retour de la connexion).
 
-## 4. Mettre à jour le code
+## 4. Versions
 
-Quand tu modifies un fichier du dépôt, change aussi la valeur `VERSION` en haut de `sw.js` (par exemple `maison-v2`). Sinon, les appareils peuvent garder l'ancienne version en mémoire.
+L'appli reste en **v1** et le deuxième chiffre monte à chaque mise à jour : 1.1, 1.2, 1.3… Le numéro s'affiche à côté de « Ma maison » et dans **Réglages**, ce qui permet de vérifier qu'un appareil a bien la dernière version.
+
+À chaque mise à jour du code, monte le numéro à deux endroits : `js/version.js` (avec la liste des nouveautés) et `VERSION` en haut de `sw.js`. Sinon, les appareils peuvent garder l'ancienne version en mémoire.
 
 ## Organisation des fichiers
 

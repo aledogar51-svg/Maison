@@ -39,18 +39,21 @@ export async function signIn(prompt = '') {
   await loadScript('https://accounts.google.com/gsi/client');
   if (!tokenClient) tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: CONFIG.CLIENT_ID, scope: SCOPE,
-    callback: r => { const p = pending; pending = null; if (!p) return; if (r.error) p.ko(r); else { token = r.access_token; tokenExp = Date.now() + (r.expires_in - 60) * 1000; p.ok(); } },
+    callback: r => { const p = pending; pending = null; if (!p) return; if (r.error) p.ko(r); else { token = r.access_token; tokenExp = Date.now() + (r.expires_in - 60) * 1000; ls('suivi-maison-token', JSON.stringify({ v: token, exp: tokenExp })); p.ok(); } },
     error_callback: e => { const p = pending; pending = null; if (p) p.ko(e); },
   });
   await new Promise((ok, ko) => { pending = { ok, ko }; tokenClient.requestAccessToken({ prompt, ...(me ? { login_hint: me } : {}) }); });
   if (!me) { try { const u = await (await gfetch(`${API}/about?fields=user(emailAddress)`)).json(); me = u.user.emailAddress; ls(ME_KEY, me); } catch (e) {} }
 }
 const hasToken = () => token && Date.now() < tokenExp;
+/* Le jeton Google (valable environ 1 h) est gardé sur l'appareil : rouvrir l'appli dans l'heure ne demande rien. */
+try { const t = JSON.parse(ls('suivi-maison-token') || 'null'); if (t && t.exp > Date.now()) { token = t.v; tokenExp = t.exp; } } catch (e) {}
+export const tokenValid = () => !!hasToken();
 async function gfetch(url, opt = {}) {
   if (!hasToken()) await signIn('');
   const go = () => fetch(url, { ...opt, headers: { ...(opt.headers || {}), Authorization: 'Bearer ' + token } });
   let r = await go();
-  if (r.status === 401) { token = null; await signIn(''); r = await go(); }
+  if (r.status === 401) { token = null; ls('suivi-maison-token', null); await signIn(''); r = await go(); }
   return r;
 }
 
