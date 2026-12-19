@@ -22,6 +22,7 @@ const num = (v, dec = 0) => Number(v).toLocaleString('fr-FR', { maximumFractionD
 
 function migrate(d) {
   const s = seed();
+  delete d.decheterie;
   for (const k of Object.keys(s)) if (d[k] === undefined) d[k] = s[k];
   for (const k of Object.keys(s.nets)) if (!d.nets[k]) d.nets[k] = s.nets[k];
   return d;
@@ -79,14 +80,26 @@ function slots(str) {
   return String(str || '').split(/[,;/]|\bet\b/).map(s => s.trim()).map(s => s.match(/(\d{1,2})\s*[:h]?\s*(\d{2})?\s*[-–à]+\s*(\d{1,2})\s*[:h]?\s*(\d{2})?/)).filter(Boolean)
     .map(m => [Number(m[1]) * 60 + Number(m[2] || 0), Number(m[3]) * 60 + Number(m[4] || 0)]);
 }
-const hm = m => `${Math.floor(m / 60)} h${m % 60 ? pad(m % 60) : ''}`;
-function dechetterieStatus() {
-  const h = db.decheterie.horaires, now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
-  if (!Object.values(h).some(v => slots(v).length)) return null;
-  const s = slots(h[now.getDay()]);
-  for (const [a, b] of s) { if (mins >= a && mins < b) return { open: true, txt: `Ouverte · ferme à ${hm(b)}` }; if (mins < a) return { open: false, txt: `Fermée · ouvre aujourd'hui à ${hm(a)}` }; }
-  for (let i = 1; i <= 7; i++) { const d = addDays(today(), i), s2 = slots(h[d.getDay()]); if (s2.length) return { open: false, txt: `Fermée · rouvre ${i === 1 ? 'demain' : JOURS[d.getDay()]} à ${hm(s2[0][0])}` }; }
-  return null;
+const hm = m => `${Math.floor(m / 60)}h${m % 60 ? pad(m % 60) : ''}`;
+/* Jours fériés en France (fixes + Pâques, Ascension, Pentecôte). */
+function easter(y) { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1; return new Date(y, mo - 1, da); }
+const feriesCache = {};
+function ferie(d) {
+  const y = d.getFullYear();
+  if (!feriesCache[y]) { const p = easter(y); feriesCache[y] = new Set(['01-01', '05-01', '05-08', '07-14', '08-15', '11-01', '11-11', '12-25', ...[1, 39, 50].map(n => { const x = addDays(p, n); return `${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; })]); }
+  return feriesCache[y].has(`${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+}
+function saison(d) { const i = db.decheteriesInfo, md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; return md >= i.eteDebut && md <= i.eteFin ? 'ete' : 'hiver'; }
+function dechSlots(x, d) { if (d.getDay() === 0 || ferie(d)) return []; return slots((x[saison(d)] || {})[d.getDay()]); }
+/* Où puis-je aller maintenant ? Renvoie l'état d'une déchetterie : ouverte, ouvre plus tard, ou prochaine ouverture. */
+function dechStatus(x, now = new Date()) {
+  const last = Number(db.decheteriesInfo.dernierAcces) || 0, mins = now.getHours() * 60 + now.getMinutes(), t = today();
+  for (const [a, b] of dechSlots(x, t)) {
+    if (mins >= a && mins < b - last) return { open: true, wait: 0, txt: `Ouverte jusqu'à ${hm(b)}`, sub: last ? `dernier accès ${hm(b - last)}` : '' };
+    if (mins < a) return { open: false, wait: a - mins, txt: `Ouvre aujourd'hui à ${hm(a)}`, sub: `jusqu'à ${hm(b)}` };
+  }
+  for (let i = 1; i <= 21; i++) { const d = addDays(t, i), s = dechSlots(x, d); if (s.length) return { open: false, wait: i * 1440 + s[0][0] - mins, txt: `Fermée · rouvre ${i === 1 ? 'demain' : JOURS[d.getDay()] + (i > 6 ? ' ' + d.getDate() + ' ' + MOIS[d.getMonth()] : '')} à ${hm(s[0][0])}`, sub: '' }; }
+  return { open: false, wait: Infinity, txt: 'Pas d\'horaires', sub: '' };
 }
 const due = e => e.dernier ? (() => { const d = parse(e.dernier); d.setMonth(d.getMonth() + Number(e.mois || 12)); return d; })() : null;
 
@@ -118,7 +131,7 @@ function renderAccueil() {
     if (n === 0) alerts.push(`<div class="card alert" style="--c:${esc(c.couleur || '#EF9F27')}"><b>Collecte aujourd'hui : ${esc(c.nom)}</b><span>${c.veille !== false ? 'Normalement sorti hier soir' : 'À sortir ce matin'}</span></div>`);
   }
   const ent = db.entretien.map(e => ({ e, d: due(e) })).filter(x => x.d && x.d <= addDays(t, 14)).sort((a, b) => a.d - b.d);
-  const dech = dechetterieStatus();
+  const dechs = db.decheteries.map(x => ({ x, s: dechStatus(x) })).sort((p, q) => p.s.wait - q.s.wait), tFerie = ferie(t);
   const nextC = db.collectes.map(c => ({ c, d: nextCollecte(c) })).filter(x => x.d).sort((a, b) => a.d - b.d).slice(0, 3);
   const consoCard = kind => {
     const m = lastMonths(kind, 6), withV = m.filter(x => x.v != null), last = withV[withV.length - 1], [c1, c2, c3] = COLORS[kind];
@@ -134,7 +147,9 @@ function renderAccueil() {
     <div class="grid">
       <section class="col">
         ${alerts.join('')}
-        ${dech ? `<a class="card link" href="#calendrier"><b>${esc(db.decheterie.nom || 'Déchetterie')}</b><span class="${dech.open ? 'ok' : 'muted'}">${dech.txt}</span></a>` : ''}
+        ${dechs.length ? `<a class="card link" href="#calendrier"><div class="ch"><b>Déchetteries</b><span class="muted small">${saison(t) === 'ete' ? 'horaires d\'été' : 'horaires d\'hiver'}</span></div>
+          ${tFerie ? '<span class="warn small">Jour férié : toutes les déchetteries sont fermées.</span>' : ''}
+          ${dechs.map(({ x, s }) => `<span class="dech"><i class="dot" style="background:${s.open ? 'var(--green)' : 'var(--line)'}"></i><span><b>${esc(x.nom)}</b><br><span class="${s.open ? 'ok' : 'muted'} small">${s.txt}${s.sub ? ' · ' + s.sub : ''}</span></span></span>`).join('')}</a>` : ''}
         ${nextC.length ? `<a class="card link" href="#calendrier"><b>Prochaines collectes</b>${nextC.map(x => `<span class="row-i"><i class="dot" style="background:${esc(x.c.couleur || '#888')}"></i>${esc(x.c.nom)} <span class="muted">· ${relDay(x.d)}</span></span>`).join('')}</a>`
           : `<a class="card link empty" href="#calendrier"><b>Collectes et déchetterie</b><span class="muted">Ajoute tes jours de ramassage et les horaires de la déchetterie pour avoir les rappels ici.</span></a>`}
         ${ent.map(x => `<a class="card link" href="#calendrier"><b>${esc(x.e.nom)}</b><span class="${x.d < t ? 'warn' : 'muted'}">${x.d < t ? 'En retard depuis ' : 'Prévu '}${relDay(x.d)}</span></a>`).join('')}
@@ -214,7 +229,7 @@ function renderReseaux() {
 }
 
 function renderCalendrier() {
-  const ev = upcoming(30), d = db.decheterie;
+  const ev = upcoming(30), i = db.decheteriesInfo;
   view.innerHTML = `<h1>Calendrier</h1>
   <div class="grid">
     <section class="col">
@@ -231,12 +246,17 @@ function renderCalendrier() {
           <p class="err" id="c-err"></p><button type="submit">Ajouter</button></form></div>
     </section>
     <section class="col">
-      <form class="card" id="f-dech"><b>Déchetterie</b>
-        <label for="d-nom">Nom</label><input id="d-nom" value="${esc(d.nom)}" placeholder="Déchetterie de …">
-        <label for="d-adr">Adresse</label><input id="d-adr" value="${esc(d.adresse)}">
-        <p class="muted small">Horaires par jour, par exemple « 9:00-12:00, 14:00-18:00 ». Laisse vide les jours de fermeture.</p>
-        ${[1, 2, 3, 4, 5, 6, 0].map(i => `<div class="hrow"><label for="d-h${i}">${JOURS[i]}</label><input id="d-h${i}" value="${esc(d.horaires[i])}"></div>`).join('')}
-        <label for="d-note">Note (horaires d'été, badge…)</label><textarea id="d-note" rows="2">${esc(d.note)}</textarea>
+      <form class="card" id="f-dech"><b>Déchetteries</b>
+        <p class="muted small">Horaires par jour, par exemple « 8h-12h, 14h-18h ». Laisse vide les jours de fermeture. Les dimanches et jours fériés sont fermés automatiquement.</p>
+        ${db.decheteries.map(x => `<details class="dx"><summary><b>${esc(x.nom)}</b> <span class="muted small">· ${dechStatus(x).txt}</span></summary>
+          <label for="dn-${x.id}">Nom</label><input id="dn-${x.id}" value="${esc(x.nom)}">
+          <label for="da-${x.id}">Adresse</label><input id="da-${x.id}" value="${esc(x.adresse)}">
+          <div class="hgrid"><span></span><b class="small">Hiver</b><b class="small">Été</b>
+          ${[1, 2, 3, 4, 5, 6].map(i => `<span class="small">${JOURS[i]}</span><input id="dh-${x.id}-${i}" value="${esc(x.hiver[i])}" aria-label="${JOURS[i]} hiver"><input id="de-${x.id}-${i}" value="${esc(x.ete[i])}" aria-label="${JOURS[i]} été">`).join('')}</div>
+          <button type="button" class="x-txt" data-dd="${esc(x.id)}">Supprimer cette déchetterie</button></details>`).join('')}
+        <button type="button" id="d-add">Ajouter une déchetterie</button>
+        <div class="hrow2"><label for="d-es">Début de l'été (jj/mm)</label><input id="d-es" value="${esc(i.eteDebut.split('-').reverse().join('/'))}"><label for="d-ef">Fin de l'été (jj/mm)</label><input id="d-ef" value="${esc(i.eteFin.split('-').reverse().join('/'))}"><label for="d-la">Dernier accès avant fermeture (min)</label><input id="d-la" type="number" min="0" value="${esc(i.dernierAcces)}"></div>
+        <label for="d-note">Note</label><textarea id="d-note" rows="2">${esc(i.note)}</textarea>
         <button type="submit">Enregistrer</button><p class="ok small" id="d-ok"></p></form>
       <div class="card"><b>Entretien de la maison</b>
         <ul class="list">${db.entretien.map(e => { const dd = due(e); return `<li class="ent"><span><b>${esc(e.nom)}</b><br><span class="muted small">Tous les ${e.mois} mois · ${e.dernier ? 'fait le ' + fmtDay(parse(e.dernier)) + ' ' + parse(e.dernier).getFullYear() : 'jamais noté'}${dd ? ` · prochain : <span class="${dd < today() ? 'warn' : ''}">${relDay(dd)}</span>` : ''}</span></span><span class="acts"><button type="button" data-done="${esc(e.id)}">Fait aujourd'hui</button><button type="button" class="x" data-de="${esc(e.id)}" aria-label="Supprimer">×</button></span></li>`; }).join('')}</ul>
@@ -254,11 +274,14 @@ function renderCalendrier() {
     changed(); renderCalendrier();
   };
   view.querySelectorAll('[data-dc]').forEach(b => b.onclick = () => { db.collectes = db.collectes.filter(c => c.id !== b.dataset.dc); changed(); renderCalendrier(); });
-  $('#f-dech').onsubmit = e => {
-    e.preventDefault(); d.nom = $('#d-nom').value; d.adresse = $('#d-adr').value; d.note = $('#d-note').value;
-    for (const i of [0, 1, 2, 3, 4, 5, 6]) d.horaires[i] = $('#d-h' + i).value;
-    changed(); $('#d-ok').textContent = 'Horaires enregistrés.';
+  const readDech = () => {
+    for (const x of db.decheteries) { x.nom = $('#dn-' + x.id).value.trim() || x.nom; x.adresse = $('#da-' + x.id).value; for (const j of [1, 2, 3, 4, 5, 6]) { x.hiver[j] = $(`#dh-${x.id}-${j}`).value; x.ete[j] = $(`#de-${x.id}-${j}`).value; } }
+    const md = v => { const m = String(v).match(/(\d{1,2})\D+(\d{1,2})/); return m ? `${pad(m[2])}-${pad(m[1])}` : null; };
+    i.eteDebut = md($('#d-es').value) || i.eteDebut; i.eteFin = md($('#d-ef').value) || i.eteFin; i.dernierAcces = Math.max(0, Number($('#d-la').value) || 0); i.note = $('#d-note').value;
   };
+  $('#f-dech').onsubmit = e => { e.preventDefault(); readDech(); changed(); renderCalendrier(); $('#d-ok').textContent = 'Horaires enregistrés.'; };
+  $('#d-add').onclick = () => { readDech(); db.decheteries.push({ id: 'd' + Date.now(), nom: 'Nouvelle déchetterie', adresse: '', hiver: {}, ete: {} }); changed(); renderCalendrier(); const all = view.querySelectorAll('details.dx'); all[all.length - 1].open = true; };
+  view.querySelectorAll('[data-dd]').forEach(b => b.onclick = () => { readDech(); db.decheteries = db.decheteries.filter(x => x.id !== b.dataset.dd); changed(); renderCalendrier(); });
   $('#f-ent').onsubmit = e => { e.preventDefault(); db.entretien.push({ id: 'e' + Date.now(), nom: $('#e-nom').value.trim(), mois: Math.max(1, Number($('#e-mois').value) || 12), dernier: $('#e-der').value }); changed(); renderCalendrier(); };
   view.querySelectorAll('[data-done]').forEach(b => b.onclick = () => { db.entretien.find(x => x.id === b.dataset.done).dernier = ymd(today()); changed(); renderCalendrier(); });
   view.querySelectorAll('[data-de]').forEach(b => b.onclick = () => { db.entretien = db.entretien.filter(x => x.id !== b.dataset.de); changed(); renderCalendrier(); });

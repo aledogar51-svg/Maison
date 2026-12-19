@@ -42,7 +42,20 @@ export function seed() {
     conso: { elec: [], eau: [] },
     tarifs: { elec: '', eau: '' },
     collectes: [],
-    decheterie: { nom: '', adresse: '', horaires: { 1: '', 2: '', 3: '', 4: '', 5: '', 6: '', 0: '' }, note: '' },
+    /* Déchetteries de la Grande Vallée de la Marne (dépliant « Mieux trier »). Jours : 1 = lundi … 6 = samedi. */
+    decheteries: [
+      { id: 'd1', nom: 'Tours-sur-Marne', adresse: '',
+        hiver: { 1: '', 2: '8h-12h, 14h-18h', 3: '14h-18h', 4: '8h-12h', 5: '14h-18h', 6: '8h-12h, 14h-17h' },
+        ete: { 1: '', 2: '7h-13h', 3: '7h-13h', 4: '', 5: '7h-13h', 6: '7h-13h' } },
+      { id: 'd2', nom: 'Mareuil-sur-Ay', adresse: '',
+        hiver: { 1: '8h-12h, 14h-18h', 2: '', 3: '8h-12h, 14h-18h', 4: '8h-12h, 14h-18h', 5: '8h-12h, 14h-17h', 6: '8h-12h' },
+        ete: { 1: '7h-13h', 2: '', 3: '7h-13h', 4: '7h-13h', 5: '7h-13h', 6: '' } },
+      { id: 'd3', nom: 'Dizy', adresse: '',
+        hiver: { 1: '', 2: '8h-12h, 14h-17h', 3: '8h-12h', 4: '14h-17h', 5: '', 6: '14h-17h' },
+        ete: { 1: '', 2: '7h-13h', 3: '', 4: '7h-13h', 5: '', 6: '7h-13h' } },
+    ],
+    /* Saisons : été du 21 juin au 21 septembre, hiver le reste de l'année. Dernier accès 15 min avant la fermeture. */
+    decheteriesInfo: { eteDebut: '06-21', eteFin: '09-21', dernierAcces: 15, note: "Carte d'accès obligatoire. Fermées les dimanches et jours fériés. Accès interdit aux véhicules de plus de 3,5 t." },
     entretien: [
       { id: 'e1', nom: 'Filtres de VMC à nettoyer', mois: 6, dernier: '' },
       { id: 'e2', nom: 'Groupe de sécurité du chauffe-eau à manœuvrer', mois: 1, dernier: '' },

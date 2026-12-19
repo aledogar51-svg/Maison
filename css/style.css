@@ -85,3 +85,9 @@ main:focus,main:focus-visible{outline:none}
 .ed-side .hint{font-size:14px;color:var(--muted);margin:0}
 .ed-side .pw{display:flex;gap:6px}.ed-side .pw input{flex:1}.ed-side .pw button{flex:none;padding:0 10px}
 .ed-msg{font-size:14px;color:var(--muted);margin:0;min-height:20px}
+.dech{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--line)}.dech .dot{margin-top:6px}
+details.dx{border-top:1px solid var(--line);padding:8px 0}details.dx summary{cursor:pointer;min-height:32px;padding:4px 0}
+.hgrid{display:grid;grid-template-columns:84px minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:center;margin-top:10px}.hgrid span{text-transform:capitalize}.hgrid input{min-height:40px;padding:6px 8px;font-size:15px}
+.x-txt{margin-top:10px;color:var(--warn);border-color:transparent;padding:0}
+.hrow2{border-top:1px solid var(--line);margin-top:10px}
+#d-add{align-self:flex-start;margin-top:10px}
