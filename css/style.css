@@ -97,3 +97,5 @@ details.dx{border-top:1px solid var(--line);padding:8px 0}details.dx summary{cur
 .net-res .hit .tag{grid-row:span 2;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--panel)}
 .brand .ver{font-size:13px;font-weight:600;color:var(--muted);margin-left:4px}
 .notes{margin:6px 0 0;padding-left:18px;color:var(--muted)}
+/* Champs masqués sans type « mot de passe » : le navigateur ne propose plus de les enregistrer. */
+.secret{-webkit-text-security:disc;text-security:disc}

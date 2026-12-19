@@ -162,7 +162,7 @@ export class Editor {
       sel('l-k', 'Type de liaison', Object.entries(this.L).map(([k, v]) => [k, v.n]), l.k) +
       sel('l-col', 'Couleur de la liaison', [['', 'Normale'], ...Object.entries(COL).map(([k, v]) => [k, v.n])], l.col) +
       (wifi ? field('l-ssid', 'Nom du réseau (SSID)', l.ssid || '') +
-        `<label for="l-pwd">Mot de passe</label><div class="pw"><input id="l-pwd" type="password" value="${esc(l.pwd || '')}" autocomplete="off"><button type="button" id="l-eye">Afficher</button></div>` +
+        `<label for="l-pwd">Mot de passe</label><div class="pw"><input id="l-pwd" class="secret" type="text" value="${esc(l.pwd || '')}" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="l-eye">Afficher</button></div>` +
         sel('l-band', 'Bande', [['', '—'], ['2,4 GHz', '2,4 GHz'], ['5 GHz', '5 GHz'], ['2,4 + 5 GHz (auto)', '2,4 + 5 GHz (auto)']], l.band) +
         field('l-ch', 'Canal', l.ch || '') + sel('l-sec', 'Sécurité', [['', '—'], ['WPA2', 'WPA2'], ['WPA2/WPA3', 'WPA2/WPA3'], ['WPA3', 'WPA3']], l.sec)
         : field('l-port', this.kind === 'internet' ? 'Port / câble' : this.kind === 'elec' ? 'Câble (section, longueur)' : 'Tuyau (diamètre, matière)', l.port || '')) +
@@ -171,7 +171,7 @@ export class Editor {
     bind(l, [['l-k', 'k'], ['l-col', 'col'], ['l-ssid', 'ssid'], ['l-pwd', 'pwd'], ['l-band', 'band'], ['l-ch', 'ch'], ['l-sec', 'sec'], ['l-port', 'port'], ['l-note', 'note']]);
     p.querySelector('#l-del').onclick = () => this.del();
     if (wifi) {
-      p.querySelector('#l-eye').onclick = e => { const i = p.querySelector('#l-pwd'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Afficher' : 'Masquer'; };
+      p.querySelector('#l-eye').onclick = e => { const i = p.querySelector('#l-pwd'); i.classList.toggle('secret'); e.target.textContent = i.classList.contains('secret') ? 'Afficher' : 'Masquer'; };
       p.querySelector('#l-copy').onclick = () => navigator.clipboard?.writeText(l.pwd || '').then(() => this.say('Mot de passe copié.'), () => this.say('Copie impossible ici.'));
       p.querySelector('#l-all').onclick = () => { this.push(); let c = 0; for (const x of this.S.links) if (x !== l && x.k === 'wifi' && (x.a === l.a || x.b === l.a)) { for (const k of ['ssid', 'pwd', 'band', 'ch', 'sec']) x[k] = l[k]; c++; } this.commit(); this.say(c + ' liaison(s) mise(s) à jour.'); };
     }

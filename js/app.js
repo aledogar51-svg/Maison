@@ -4,7 +4,7 @@ import { tokenValid, store, loadLocal, save, signIn, openDrive, createDrive, pic
 import { seed } from './data.js';
 import { Editor } from './editor.js';
 import { ICONS } from './icons.js';
-import { linkySync, prmFromToken, tokenExpiry } from './linky.js';
+import { linkySync } from './linky.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,6 +26,7 @@ const num = (v, dec = 0) => Number(v).toLocaleString('fr-FR', { maximumFractionD
 function migrate(d) {
   const s = seed();
   delete d.decheterie;
+  if (d.linky && d.linky.token) { delete d.linky.token; delete d.linky.prm; d.linky.error = ''; d.linky.lastTry = ''; }  /* le token vit désormais dans le script Google */
   for (const k of Object.keys(s)) if (d[k] === undefined) d[k] = s[k];
   for (const k of Object.keys(s.nets)) if (!d.nets[k]) d.nets[k] = s.nets[k];
   /* Si le schéma d'eau est encore l'exemple d'origine (jamais modifié), on le remplace par ta vraie nourrice. */
@@ -150,7 +151,7 @@ function renderAccueil() {
   const nextC = db.collectes.map(c => ({ c, d: nextCollecte(c) })).filter(x => x.d).sort((a, b) => a.d - b.d).slice(0, 3);
   const consoCard = kind => {
     const m = lastMonths(kind, 6), withV = m.filter(x => x.v != null), last = withV[withV.length - 1], [c1, c2, c3] = COLORS[kind];
-    if (!withV.length) return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b></div><span class="muted">${kind === 'elec' && db.linky?.token ? 'Le Linky remplira cette carte dès la première récupération.' : 'Pas encore de mois complet. Saisis ton index le 1er du mois pour voir ta conso.'}</span>${kind === 'elec' ? linkyLine() : ''}</a>`;
+    if (!withV.length) return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b></div><span class="muted">${kind === 'elec' && db.linky?.url ? 'Le Linky remplira cette carte dès la première récupération.' : 'Pas encore de mois complet. Saisis ton index le 1er du mois pour voir ta conso.'}</span>${kind === 'elec' ? linkyLine() : ''}</a>`;
     const max = Math.max(...withV.map(x => x.v));
     const delta = last.prev ? Math.round((last.v - last.prev) / last.prev * 100) : null;
     return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b><b>${num(last.v, kind === 'eau' ? 1 : 0)} ${UNIT[kind]}</b></div>
@@ -178,7 +179,7 @@ function renderAccueil() {
 
 /* Ligne d'état du Linky : conso d'hier, ou l'erreur à corriger. */
 function linkyLine() {
-  const L = db.linky; if (!L?.token) return '';
+  const L = db.linky; if (!L?.url) return '';
   if (L.error) return `<span class="warn small">Linky : ${esc(L.error)}</span>`;
   const ds = Object.keys(L.days || {}).sort(); if (!ds.length) return '<span class="muted small">Linky : première récupération après 8 h.</span>';
   const d = ds[ds.length - 1]; return `<span class="small">Linky · ${relDay(parse(d)).replace(/^./, c => c.toUpperCase())} : <b>${num(L.days[d], 1)} kWh</b></span>`;
@@ -209,7 +210,7 @@ function renderConsos() {
           <div id="chart"></div></div>
       </section>
       <section class="col">
-        ${k === 'elec' && db.linky?.token ? `<div class="card"><b>Linky automatique</b>${linkyLine()}<span class="muted small">Les journées arrivent chaque matin depuis Enedis. Les relevés à la main ne servent plus que pour les mois sans données Linky.</span></div>` : ''}
+        ${k === 'elec' && db.linky?.url ? `<div class="card"><b>Linky automatique</b>${linkyLine()}<span class="muted small">Les journées arrivent chaque matin depuis Enedis. Les relevés à la main ne servent plus que pour les mois sans données Linky.</span></div>` : ''}
         <form class="card" id="f-rel"><b>Nouveau relevé</b>
           <label for="r-d">Date du relevé</label><input id="r-d" type="date" value="${ymd(today())}" required>
           <label for="r-v">Index du compteur (${u})</label><input id="r-v" type="number" step="any" inputmode="decimal" required placeholder="${k === 'elec' ? '12450' : '842,5'}">
@@ -382,12 +383,13 @@ function renderReglages() {
     <div class="card"><b>Stockage des données</b>
       ${store.mode === 'drive' ? `<p>Les données sont sur Google Drive, dans le fichier « suivi-maison-donnees.json ». Tout ce que l'un modifie, l'autre le voit.</p>${store.me ? `<p class="muted small">Compte : ${esc(store.me)}</p>` : ''}<div class="row"><button type="button" id="s-sync">Synchroniser maintenant</button><button type="button" id="s-file">Changer de fichier</button></div>`
         : `<p>Mode local : les données restent dans ce navigateur, sur cet appareil. Pour les partager entre ton PC, ton téléphone et celui de ta femme, ajoute l'identifiant Google dans <code>js/config.js</code> (voir le README).</p>`}</div>
-    <form class="card" id="f-lk"><b>Linky automatique (Conso API)</b>
-      <p class="muted small">Colle ici le token obtenu sur conso.boris.sh. Il est rangé avec tes données (cet appareil et ton fichier Drive privé), jamais sur GitHub.</p>
-      <label for="lk-t">Token</label><div class="pw"><input id="lk-t" type="password" autocomplete="off" value="${esc(db.linky?.token || '')}"><button type="button" id="lk-eye">Afficher</button></div>
-      <p class="muted small" id="lk-info">${db.linky?.token ? `Compteur (PRM) : ${esc(db.linky.prm || prmFromToken(db.linky.token) || '?')}${tokenExpiry(db.linky.token) ? ' · autorisation valable jusqu\'au ' + fmtDay(tokenExpiry(db.linky.token)) + ' ' + tokenExpiry(db.linky.token).getFullYear() : ''} · ${Object.keys(db.linky.days || {}).length} jours récupérés` : ''}</p>
+    <form class="card" id="f-lk"><b>Linky automatique</b>
+      <p class="muted small">L'appli passe par ton script Google « relais Linky », qui garde ton token Conso API (voir le README, partie Linky). Colle ici l'adresse du script et sa clé.</p>
+      <label for="lk-u">Adresse du script (se termine par /exec)</label><input id="lk-u" type="url" autocomplete="off" value="${esc(db.linky?.url || '')}" placeholder="https://script.google.com/macros/s/…/exec">
+      <label for="lk-c">Clé du script</label><div class="pw"><input id="lk-c" class="secret" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(db.linky?.cle || '')}"><button type="button" id="lk-eye">Afficher</button></div>
+      <p class="muted small">${db.linky?.url ? `${Object.keys(db.linky.days || {}).length} jours récupérés${db.linky.lastOk ? ' · dernière récupération ' + relDay(parse(db.linky.lastOk)) : ''}` : ''}</p>
       ${db.linky?.error ? `<p class="err">${esc(db.linky.error)}</p>` : ''}
-      <div class="row"><button type="submit">Enregistrer et récupérer</button>${db.linky?.token ? '<button type="button" id="lk-del">Retirer le token</button>' : ''}</div><p class="ok small" id="lk-ok"></p></form>
+      <div class="row"><button type="submit">Enregistrer et récupérer</button>${db.linky?.url ? '<button type="button" id="lk-del">Retirer</button>' : ''}</div><p class="ok small" id="lk-ok"></p></form>
     <form class="card" id="f-tar"><b>Tarifs (pour estimer le coût)</b>
       <label for="t-e">Prix du kWh (€)</label><input id="t-e" inputmode="decimal" value="${esc(db.tarifs.elec)}" placeholder="0,2016">
       <label for="t-w">Prix du m³ d'eau (€)</label><input id="t-w" inputmode="decimal" value="${esc(db.tarifs.eau)}" placeholder="4,30">
@@ -398,14 +400,17 @@ function renderReglages() {
       <div class="row"><button type="button" id="s-exp">Télécharger une copie</button><label class="btn" for="s-imp">Charger une copie</label><input id="s-imp" type="file" accept=".json,application/json" hidden></div><p class="err" id="s-err"></p></div>
     <div class="card"><b>Schémas de départ</b><p class="muted small">Recharge un schéma tel que préparé au départ (ton travail sur ce schéma est remplacé ; « Annuler » ne fonctionne pas ici, pense à télécharger une copie avant).</p><div class="row"><button type="button" id="s-ex-eau">Nourrice d'eau (photo du 19/12)</button><button type="button" id="s-ex-elec">Tableau électrique (photo du 19/12)</button></div></div>
   </section></div>`;
-  $('#lk-eye').onclick = e => { const i = $('#lk-t'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Afficher' : 'Masquer'; };
+  $('#lk-eye').onclick = e => { const i = $('#lk-c'); i.classList.toggle('secret'); e.target.textContent = i.classList.contains('secret') ? 'Afficher' : 'Masquer'; };
   $('#f-lk').onsubmit = async e => {
-    e.preventDefault(); const t = $('#lk-t').value.trim();
-    if (!prmFromToken(t)) { $('#lk-ok').textContent = ''; $('#lk-info').textContent = "Ce token ne contient pas de numéro de compteur : vérifie que tu as tout copié."; return; }
-    db.linky = Object.assign(db.linky || {}, { token: t, prm: prmFromToken(t), error: '' }); $('#lk-ok').textContent = 'Récupération en cours…';
+    e.preventDefault(); const u = $('#lk-u').value.trim(), c = $('#lk-c').value.trim();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(u)) { $('#lk-ok').textContent = ''; showErr('L\'adresse doit ressembler à https://script.google.com/macros/s/…/exec'); return; }
+    if (!c) { showErr('Indique la clé choisie dans le script.'); return; }
+    db.linky = Object.assign(db.linky || {}, { url: u, cle: c, error: '' }); delete db.linky.token; delete db.linky.prm;
+    $('#lk-ok').textContent = 'Récupération en cours…';
     await linkySync(db, true); changed(); renderReglages();
     $('#lk-ok').textContent = db.linky.error ? '' : `${Object.keys(db.linky.days || {}).length} jours de consommation récupérés.`;
   };
+  const showErr = m => { let p = $('#f-lk .err'); if (!p) { p = document.createElement('p'); p.className = 'err'; $('#f-lk .row').before(p); } p.textContent = m; };
   $('#lk-del') && ($('#lk-del').onclick = () => { delete db.linky; changed(); renderReglages(); });
   $('#f-tar').onsubmit = e => { e.preventDefault(); db.tarifs.elec = $('#t-e').value; db.tarifs.eau = $('#t-w').value; changed(); $('#t-ok').textContent = 'Tarifs enregistrés.'; };
   $('#s-exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' })); a.download = `suivi-maison-${ymd(today())}.json`; a.click(); };
