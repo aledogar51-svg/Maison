@@ -1,8 +1,10 @@
 /* Version de l'appli : on reste en v1 et on monte le deuxième chiffre à chaque mise à jour (1.1, 1.2, 1.3…).
    Penser à mettre le même numéro dans sw.js (VERSION). */
-export const VERSION = '1.4';
-export const DATE = '19/12/2026';
+export const VERSION = '1.5';
+export const DATE = '21/12/2026';
 export const NOTES = [
+  'Poubelles : bouton « C\'est fait » sur l\'accueil, visible par vous deux',
+  'Rappels dans Google Agenda (la veille à 19h) depuis l\'onglet Calendrier',
   'Mises à jour plus sûres (plus de mélange entre deux versions) et bouton « Réparer et recharger » si l\'appli ne démarre pas',
   'Linky : le script Google ne contient plus aucun secret, le token se colle dans l\'appli',
   'Linky : passage par un script Google (Conso API refuse les appels directs depuis une page web)',

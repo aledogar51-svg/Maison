@@ -118,6 +118,16 @@ function dechStatus(x, now = new Date()) {
 }
 const due = e => e.dernier ? (() => { const d = parse(e.dernier); d.setMonth(d.getMonth() + Number(e.mois || 12)); return d; })() : null;
 
+/* Prénom affiché dans « Sorti par … » : réglé sur chaque appareil, sinon tiré de l'adresse Google. */
+function prenom() { try { const p = localStorage.getItem('suivi-maison-prenom'); if (p) return p; } catch (e) {} const m = (store.me || '').split('@')[0].replace(/[0-9._-]+/g, ' ').trim(); return m ? m.replace(/^./, c => c.toUpperCase()) : 'Quelqu\'un'; }
+function nettoyerSortis() { const lim = ymd(addDays(today(), -60)); for (const k in db.sortis || {}) if (k.split('|')[1] < lim) delete db.sortis[k]; }
+/* Lien Google Agenda : événement récurrent la veille à 19h, avec la notification de l'agenda. */
+function agendaUrl(c) {
+  const d = nextCollecte(c); if (!d) return '';
+  const v = addDays(d, c.veille !== false ? -1 : 0), h = c.veille !== false ? '190000' : '070000', h2 = c.veille !== false ? '191500' : '071500', day = `${v.getFullYear()}${pad(v.getMonth() + 1)}${pad(v.getDate())}`;
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: `Sortir ${c.nom}`, dates: `${day}T${h}/${day}T${h2}`, ctz: 'Europe/Paris', recur: `RRULE:FREQ=WEEKLY;INTERVAL=${Number(c.freq) || 1}`, details: `Collecte ${c.veille !== false ? 'demain matin' : 'ce matin'}. Une fois sorti, valide dans l'appli Ma maison : ${location.origin + location.pathname}#accueil` });
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
 function upcoming(days = 30) {
   const ev = [], end = addDays(today(), days);
   for (const c of db.collectes) { let d = nextCollecte(c); while (d && d <= end) { ev.push({ d, type: 'collecte', c, txt: c.nom }); d = nextCollecte(c, addDays(d, 1)); } }
@@ -142,8 +152,14 @@ function renderAccueil() {
   const t = today(), alerts = [];
   for (const c of db.collectes) {
     const d = nextCollecte(c); if (!d) continue; const n = Math.round((d - t) / 864e5);
-    if (n === 1 && c.veille !== false) alerts.push(`<div class="card alert" style="--c:${esc(c.couleur || '#EF9F27')}"><b>Ce soir : sortir ${esc(c.nom)}</b><span>Collecte demain</span></div>`);
-    if (n === 0) alerts.push(`<div class="card alert" style="--c:${esc(c.couleur || '#EF9F27')}"><b>Collecte aujourd'hui : ${esc(c.nom)}</b><span>${c.veille !== false ? 'Normalement sorti hier soir' : 'À sortir ce matin'}</span></div>`);
+    /* Rappel « sortir le bac » + validation « C'est fait », visible par vous deux (fichier Drive partagé). */
+    if ((n === 1 && c.veille !== false) || n === 0) {
+      const key = c.id + '|' + ymd(d), done = (db.sortis || {})[key];
+      const titre = n === 1 ? `Ce soir : sortir ${esc(c.nom)}` : `Collecte aujourd'hui : ${esc(c.nom)}`;
+      alerts.push(done
+        ? `<div class="card alert done"><b>${esc(c.nom)} : sorti</b><span>Par ${esc(done.par)}, ${relDay(parse(done.a.slice(0, 10)))} à ${done.a.slice(11, 16).replace(':', 'h')}</span><button type="button" class="link-btn" data-undo="${esc(key)}">Annuler</button></div>`
+        : `<div class="card alert" style="--c:${esc(c.couleur || '#EF9F27')}"><b>${titre}</b><span>${n === 1 ? 'Collecte demain matin' : (c.veille !== false ? 'Normalement sorti hier soir' : 'À sortir ce matin')}</span><button type="button" class="primary" data-sorti="${esc(key)}">C'est fait</button></div>`);
+    }
   }
   const ent = db.entretien.map(e => ({ e, d: due(e) })).filter(x => x.d && x.d <= addDays(t, 14)).sort((a, b) => a.d - b.d);
   const dechs = db.decheteries.map(x => ({ x, s: dechStatus(x) })).sort((p, q) => p.s.wait - q.s.wait), tFerie = ferie(t);
@@ -174,6 +190,8 @@ function renderAccueil() {
       </section>
     </div>`;
   view.querySelectorAll('[data-kind]').forEach(a => a.onclick = () => { consoKind = a.dataset.kind; });
+  view.querySelectorAll('[data-sorti]').forEach(b => b.onclick = () => { const n = new Date(); (db.sortis ||= {})[b.dataset.sorti] = { par: prenom(), a: `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}` }; nettoyerSortis(); changed(); renderAccueil(); });
+  view.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { delete db.sortis[b.dataset.undo]; changed(); renderAccueil(); });
 }
 
 /* Ligne d'état du Linky : conso d'hier, ou l'erreur à corriger. */
@@ -301,7 +319,7 @@ function renderCalendrier() {
     <section class="col">
       <div class="card"><b>Les 30 prochains jours</b>${ev.length ? `<ul class="list">${ev.map(x => `<li><span class="row-i"><i class="dot" style="background:${x.type === 'collecte' ? esc(x.c.couleur || '#888') : '#8a3ffc'}"></i>${esc(x.txt)}</span><span class="muted">${relDay(x.d)}</span></li>`).join('')}</ul>` : '<p class="muted">Rien de prévu. Ajoute tes collectes et tes entretiens.</p>'}</div>
       <div class="card"><b>Collectes des déchets</b>
-        <ul class="list">${db.collectes.map(c => `<li><span class="row-i"><i class="dot" style="background:${esc(c.couleur || '#888')}"></i>${esc(c.nom)}</span><span class="muted">le ${JOURS[c.jour]}${Number(c.freq) > 1 ? `, toutes les ${c.freq} semaines` : ''}</span><button type="button" class="x" data-dc="${esc(c.id)}" aria-label="Supprimer">×</button></li>`).join('')}</ul>
+        <ul class="list">${db.collectes.map(c => `<li><span class="row-i"><i class="dot" style="background:${esc(c.couleur || '#888')}"></i>${esc(c.nom)}</span><span class="muted">le ${JOURS[c.jour]}${Number(c.freq) > 1 ? `, toutes les ${c.freq} semaines` : ''}</span><a class="btn small-btn" href="${esc(agendaUrl(c))}" target="_blank" rel="noopener">Rappel Agenda</a><button type="button" class="x" data-dc="${esc(c.id)}" aria-label="Supprimer">×</button></li>`).join('')}</ul>
         <form id="f-col" class="sub-form"><b>Ajouter une collecte</b>
           <label for="c-nom">Bac ou type de déchet</label><input id="c-nom" required placeholder="Bac jaune (tri)">
           <label for="c-jour">Jour de ramassage</label><select id="c-jour">${JOURS.map((j, i) => `<option value="${i}"${i === 2 ? ' selected' : ''}>${j}</option>`).join('')}</select>
@@ -389,6 +407,8 @@ function renderReglages() {
       <p class="muted small">${db.linky?.url ? `${Object.keys(db.linky.days || {}).length} jours récupérés${db.linky.lastOk ? ' · dernière récupération ' + relDay(parse(db.linky.lastOk)) : ''}` : ''}</p>
       ${db.linky?.error ? `<p class="err">${esc(db.linky.error)}</p>` : ''}
       <div class="row"><button type="submit">Enregistrer et récupérer</button>${db.linky?.url ? '<button type="button" id="lk-del">Retirer</button>' : ''}</div><p class="ok small" id="lk-ok"></p></form>
+    <form class="card" id="f-pre"><b>Ton prénom sur cet appareil</b><span class="muted small">Affiché quand tu valides une tâche (« Sorti par … »).</span>
+      <label for="p-n">Prénom</label><input id="p-n" autocomplete="given-name" value="${esc(prenom())}"><button type="submit">Enregistrer</button><p class="ok small" id="p-ok"></p></form>
     <form class="card" id="f-tar"><b>Tarifs (pour estimer le coût)</b>
       <label for="t-e">Prix du kWh (€)</label><input id="t-e" inputmode="decimal" value="${esc(db.tarifs.elec)}" placeholder="0,2016">
       <label for="t-w">Prix du m³ d'eau (€)</label><input id="t-w" inputmode="decimal" value="${esc(db.tarifs.eau)}" placeholder="4,30">
@@ -411,6 +431,7 @@ function renderReglages() {
   };
   const showErr = m => { let p = $('#f-lk .err'); if (!p) { p = document.createElement('p'); p.className = 'err'; $('#f-lk .row').before(p); } p.textContent = m; };
   $('#lk-del') && ($('#lk-del').onclick = () => { delete db.linky; changed(); renderReglages(); });
+  $('#f-pre').onsubmit = e => { e.preventDefault(); try { localStorage.setItem('suivi-maison-prenom', $('#p-n').value.trim()); } catch (x) {} $('#p-ok').textContent = 'Prénom enregistré.'; };
   $('#f-tar').onsubmit = e => { e.preventDefault(); db.tarifs.elec = $('#t-e').value; db.tarifs.eau = $('#t-w').value; changed(); $('#t-ok').textContent = 'Tarifs enregistrés.'; };
   $('#s-exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' })); a.download = `suivi-maison-${ymd(today())}.json`; a.click(); };
   $('#s-imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const o = JSON.parse(await f.text()); if (!o.nets) throw 0; db = migrate(o); resetEditors(); changed(); route(); } catch (x) { $('#s-err').textContent = "Ce fichier n'est pas une sauvegarde de l'appli."; } };

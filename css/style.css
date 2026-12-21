@@ -99,3 +99,7 @@ details.dx{border-top:1px solid var(--line);padding:8px 0}details.dx summary{cur
 .notes{margin:6px 0 0;padding-left:18px;color:var(--muted)}
 /* Champs masqués sans type « mot de passe » : le navigateur ne propose plus de les enregistrer. */
 .secret{-webkit-text-security:disc;text-security:disc}
+.card.alert button{align-self:flex-start;margin-top:8px}
+.card.alert.done{background:color-mix(in srgb,var(--green) 12%,var(--card));border-color:var(--green)}
+.link-btn{border:0;background:none;min-height:32px;padding:0;color:var(--muted);text-decoration:underline}
+.small-btn{min-height:36px;padding:0 10px;font-size:14px;text-decoration:none;flex:none}
