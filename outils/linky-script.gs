@@ -8,7 +8,9 @@
  * Mise en place : Déployer › Nouveau déploiement › Application Web
  * (Exécuter en tant que : Moi · Qui peut accéder : Tout le monde), puis coller l'adresse /exec dans l'appli.
  */
-const API = 'https://conso.boris.sh/api/consommation_quotidienne';
+const API = 'https://conso.boris.sh/api/';
+/* type=jour : total de chaque journée · type=courbe : consommation par demi-heure (journée type). */
+const TYPES = { jour: 'consommation_quotidienne', courbe: 'courbe_de_charge_consommation' };
 
 function doGet(e) {
   const p = e.parameter || {};
@@ -19,12 +21,14 @@ function doGet(e) {
   let pointId;
   try { pointId = prm(token); } catch (err) { return reponse({ erreur: 'token' }); }
   if (!/^\d{14}$/.test(String(pointId))) return reponse({ erreur: 'token' });
+  const type = TYPES[p.type || 'jour'];
+  if (!type) return reponse({ erreur: 'type' });
 
   // Petite mémoire de 6 h pour ne jamais redemander la même chose à Conso API.
-  const cache = CacheService.getScriptCache(), cle = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token + p.dateDebut + p.dateFin)), deja = cache.get(cle);
+  const cache = CacheService.getScriptCache(), cle = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token + type + p.dateDebut + p.dateFin)), deja = cache.get(cle);
   if (deja) return ContentService.createTextOutput(deja).setMimeType(ContentService.MimeType.JSON);
 
-  const url = API + '?pointId=' + pointId + '&dateDebut=' + p.dateDebut + '&dateFin=' + p.dateFin;
+  const url = API + type + '?pointId=' + pointId + '&dateDebut=' + p.dateDebut + '&dateFin=' + p.dateFin;
   const r = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
   let data = null;
   try { data = JSON.parse(r.getContentText()); } catch (err) {}

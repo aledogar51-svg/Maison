@@ -105,3 +105,16 @@ details.dx{border-top:1px solid var(--line);padding:8px 0}details.dx summary{cur
 .small-btn{min-height:36px;padding:0 10px;font-size:14px;text-decoration:none;flex:none}
 .card.alert.skip{background:var(--panel);border-color:var(--line)}
 .acts2{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.acts2 button{margin:0}
+
+/* Consos électricité (Linky) */
+.hero{background:color-mix(in srgb,var(--blue) 6%,var(--card));border-color:color-mix(in srgb,var(--blue) 25%,var(--line))}
+.bignum{font-size:40px;font-weight:800;line-height:1.1;margin:2px 0 8px}.bignum em{font-style:normal;font-size:16px;font-weight:500;color:var(--muted);margin-left:8px}
+.pill{align-self:flex-start;padding:4px 12px;border-radius:99px;font-size:14px;font-weight:600;background:color-mix(in srgb,var(--blue) 14%,var(--card));color:light-dark(#0a3fb0,#9db7f5)}
+.chart .b-lo{fill:light-dark(#9db7f5,#3d5a9e)}.chart .b-hi{fill:var(--blue)}.chart rect[data-i]{cursor:pointer}.chart .b-sel{stroke:var(--ink);stroke-width:2}
+.chart .hab{stroke:var(--ink);stroke-width:2;stroke-dasharray:3 2}.chart .strong{font-weight:700;fill:var(--ink)}.chart .ink{fill:var(--ink)}
+.chart .hc{fill:color-mix(in srgb,var(--blue) 9%,transparent)}.chart .c-area{fill:color-mix(in srgb,var(--blue) 18%,transparent)}.chart .c-line{fill:none;stroke:var(--blue);stroke-width:2.5;stroke-linejoin:round}.chart .c-veille{fill:color-mix(in srgb,var(--ink) 22%,transparent)}
+.legend.small{font-size:12px;gap:10px;color:var(--muted)}.legend .lg-lo{background:light-dark(#9db7f5,#3d5a9e)}.legend .lg-hi{background:var(--blue)}.legend .lg-hab{height:0!important;width:16px!important;border-top:2px dashed var(--ink);border-radius:0!important}
+.veille{margin-top:6px;padding:8px 12px;border-radius:10px;background:var(--panel);font-size:14px}
+.pts{margin:4px 0 0;padding-left:20px}.pts li{margin:4px 0}
+h2.sub{font-size:18px;margin:4px 0 0}
+details.card summary{cursor:pointer;min-height:32px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}details.card[open] summary{margin-bottom:8px}

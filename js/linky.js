@@ -13,7 +13,7 @@ export async function linkySync(db, force = false) {
   const days = Object.keys(L.days || {}).sort();
   const startD = days.length ? (() => { const [y, m, d] = days[days.length - 1].split('-').map(Number); return new Date(y, m - 1, d + 1); })() : new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364);
   const start = ymd(startD);
-  if (start >= today) { L.lastTry = today; L.error = ''; return false; }
+  if (start >= today) { L.lastTry = today; L.error = ''; return courbeSync(L, now); }
   L.lastTry = today;
   let j;
   try { const r = await fetch(`${L.url}?token=${encodeURIComponent(L.token)}&dateDebut=${start}&dateFin=${today}`); j = await r.json(); }
@@ -28,5 +28,50 @@ export async function linkySync(db, force = false) {
   let added = 0;
   for (const p of pts) { const d = String(p.d).slice(0, 10), v = Number(p.v); if (d && !isNaN(v)) { if (L.days[d] == null) added++; L.days[d] = Math.round(v) / 1000; } }
   L.error = ''; L.lastOk = today;
-  return added > 0;
+  const cAdded = await courbeSync(L, now);
+  return added > 0 || cAdded;
+}
+
+/* Courbe de charge : la conso par demi-heure des 7 derniers jours, pour la « journée type ».
+   Il faut que l'enregistrement de la courbe soit activé dans l'espace client Enedis. On garde 14 jours au plus. */
+async function courbeSync(L, now) {
+  const fin = ymd(now), debut = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7));
+  let j;
+  try { const r = await fetch(`${L.url}?type=courbe&token=${encodeURIComponent(L.token)}&dateDebut=${debut}&dateFin=${fin}`); j = await r.json(); }
+  catch (e) { L.curveError = 'reseau'; return false; }
+  if (j.erreur === 'type') { L.curveError = 'script'; return false; }
+  if (j.erreur || j.status !== 200 || !j.data) { L.curveError = j.status === 404 || j.status === 400 ? 'enedis' : 'erreur'; return false; }
+  const jours = parseCourbe(j.data);
+  if (jours === 'jour') { L.curveError = 'script'; return false; }
+  const ks = Object.keys(jours);
+  if (!ks.length) { L.curveError = 'enedis'; return false; }
+  L.curve = Object.assign(L.curve || {}, jours);
+  for (const k of Object.keys(L.curve).sort().slice(0, -14)) delete L.curve[k];
+  L.curveError = '';
+  return true;
+}
+
+/* Transforme la réponse en { 'AAAA-MM-JJ': [48 puissances moyennes en kW] }.
+   Chaque point est daté de la fin de sa période (convention Enedis), en W (puissance moyenne) sauf si l'unité dit Wh. */
+export function parseCourbe(data) {
+  const gs = data.grandeur || [], pts = [];
+  for (const g of gs) for (const p of g.points || []) pts.push({ d: p.d, v: Number(p.v), u: String(g.unite || g.unit || 'W') });
+  if (!pts.length && data.meter_reading?.interval_reading) for (const p of data.meter_reading.interval_reading) pts.push({ d: p.date, v: Number(p.value), u: data.meter_reading.reading_type?.unit || 'W' });
+  if (!pts.length) return {};
+  if (pts.every(p => String(p.d).length <= 10)) return 'jour'; // ancien script : il a renvoyé les totaux du jour
+  const t = pts.map(p => new Date(String(p.d).replace(' ', 'T'))).map(d => d.getTime());
+  const steps = t.slice(1).map((x, i) => x - t[i]).filter(x => x > 0).sort((a, b) => a - b);
+  const pas = steps.length ? steps[Math.floor(steps.length / 2)] : 18e5; // durée d'une période (souvent 30 min)
+  if (pas >= 864e5) return 'jour';
+  const acc = {};
+  pts.forEach((p, i) => {
+    if (isNaN(t[i]) || isNaN(p.v)) return;
+    const debut = new Date(t[i] - pas), jour = ymd(debut), slot = Math.floor((debut.getHours() * 60 + debut.getMinutes()) / 30);
+    const kw = /wh/i.test(p.u) ? p.v / 1000 / (pas / 36e5) : p.v / 1000;
+    const a = acc[jour] || (acc[jour] = Array.from({ length: 48 }, () => [0, 0]));
+    a[slot][0] += kw; a[slot][1]++;
+  });
+  const out = {};
+  for (const [jour, a] of Object.entries(acc)) if (a.filter(x => x[1]).length >= 44) out[jour] = a.map(([s, n]) => n ? Math.round(s / n * 1000) / 1000 : null);
+  return out;
 }

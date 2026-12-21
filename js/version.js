@@ -1,8 +1,10 @@
 /* Version de l'appli : on reste en v1 et on monte le deuxième chiffre à chaque mise à jour (1.1, 1.2, 1.3…).
    Penser à mettre le même numéro dans sw.js (VERSION). */
-export const VERSION = '1.5';
+export const VERSION = '1.6';
 export const DATE = '21/12/2026';
 export const NOTES = [
+  'Consos électricité : ce que t\'a coûté hier, les 14 derniers jours comparés à ton habitude, ta journée type heure par heure (veille, pic du soir, heures creuses), tout en bleu',
+  'Réglages : heures creuses à indiquer pour les voir sur la courbe',
   'Poubelles : boutons « C\'est fait » et « Pas besoin » sur l\'accueil, visibles par vous deux',
   'Rappels dans Google Agenda (la veille à 19h) depuis l\'onglet Calendrier',
   'Mises à jour plus sûres (plus de mélange entre deux versions) et bouton « Réparer et recharger » si l\'appli ne démarre pas',

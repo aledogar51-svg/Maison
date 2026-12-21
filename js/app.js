@@ -73,7 +73,7 @@ function barsSVG(cur, prev, col, col2, unit, w = 320, h = 200) {
   return s + '</svg>';
 }
 function niceStep(max) { const p = Math.pow(10, Math.floor(Math.log10(max))); for (const k of [1, 2, 2.5, 5, 10]) if (max / (k * p) <= 5) return k * p; return 10 * p; }
-const COLORS = { elec: ['#EF9F27', '#BA7517', '#FAC775'], eau: ['#1D9E75', '#0F6E56', '#9FE1CB'] };
+const COLORS = { elec: ['#0a5cff', '#0a3fb0', '#9db7f5'], eau: ['#1D9E75', '#0F6E56', '#9FE1CB'] };
 function lastMonths(kind, n) {
   const m = monthly(kind), out = [], t = today();
   for (let i = n; i >= 1; i--) { const d = new Date(t.getFullYear(), t.getMonth() - i, 1); out.push({ d, v: m[mk(d.getFullYear(), d.getMonth())] ?? null, prev: m[mk(d.getFullYear() - 1, d.getMonth())] ?? null }); }
@@ -201,7 +201,104 @@ function linkyLine() {
   const L = db.linky; if (!L?.url) return '';
   if (L.error) return `<span class="warn small">Linky : ${esc(L.error)}</span>`;
   const ds = Object.keys(L.days || {}).sort(); if (!ds.length) return '<span class="muted small">Linky : première récupération après 8 h.</span>';
-  const d = ds[ds.length - 1]; return `<span class="small">Linky · ${relDay(parse(d)).replace(/^./, c => c.toUpperCase())} : <b>${num(L.days[d], 1)} kWh</b></span>`;
+  const d = ds[ds.length - 1]; const p = prix(); return `<span class="small">Linky · ${relDay(parse(d)).replace(/^./, c => c.toUpperCase())} : <b>${p ? eur(L.days[d] * p) + '</b> (' + num(L.days[d], 1) + ' kWh)' : num(L.days[d], 1) + ' kWh</b>'}</span>`;
+}
+/* ---------- Électricité au jour le jour (Linky) ---------- */
+const prix = () => { const p = parseFloat(String(db.tarifs.elec || '').replace(',', '.')); return p > 0 ? p : 0; };
+const eur = v => `${num(v, v < 10 ? 2 : 0)} €`;
+const short = d => `${JOURS[d.getDay()].slice(0, 3)}. ${d.getDate()} ${MOIS[d.getMonth()]}`;
+/* Ton habitude pour un jour : la moyenne du même jour de la semaine sur les 6 semaines d'avant. */
+function habitude(days, d) {
+  const v = [1, 2, 3, 4, 5, 6].map(w => days[ymd(addDays(d, -7 * w))]).filter(x => x != null);
+  return v.length >= 2 ? v.reduce((a, b) => a + b, 0) / v.length : null;
+}
+/* Heures creuses saisies dans Réglages (« 22h30-6h30 », plusieurs plages possibles) → numéros de demi-heures. */
+function hcSet() {
+  const set = new Set();
+  for (const m of String(db.tarifs.hc || '').matchAll(/(\d{1,2})\s*[h:]?\s*(\d{2})?\s*[-–à]+\s*(\d{1,2})\s*[h:]?\s*(\d{2})?/g)) {
+    const a = Math.round((Number(m[1]) * 60 + Number(m[2] || 0)) / 30) % 48, b = Math.round((Number(m[3]) * 60 + Number(m[4] || 0)) / 30) % 48;
+    for (let i = a; i !== b; i = (i + 1) % 48) set.add(i);
+  }
+  return set;
+}
+const hh = slot => `${Math.floor(slot / 2)} h${slot % 2 ? ' 30' : ''}`;
+function journeeType() {
+  const C = db.linky?.curve || {}, ks = Object.keys(C).sort().slice(-7);
+  if (!ks.length) return null;
+  const avg = Array.from({ length: 48 }, (_, i) => { const v = ks.map(k => C[k][i]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; });
+  const all = ks.flatMap(k => C[k]).filter(x => x != null).sort((a, b) => a - b);
+  const veille = all[Math.floor(all.length * 0.1)] || 0;
+  let pic = 0; avg.forEach((v, i) => { if (v > avg[pic]) pic = i; });
+  return { avg, veille, pic, n: ks.length };
+}
+function bars14(list, hab, unit, w) {
+  const h = 150, B = h - 20, max = Math.max(1, ...list.map(x => x.v ?? 0), ...hab.map(x => x ?? 0)) * 1.08, bw = w / list.length;
+  let s = `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Les 14 derniers jours">`;
+  list.forEach((x, i) => {
+    const X = i * bw + 3, W = bw - 6;
+    if (x.v != null) { const H = x.v / max * (B - 4), hi = hab[i] != null && x.v > hab[i] * 1.12; s += `<rect x="${X}" y="${B - H}" width="${W}" height="${H}" rx="4" class="${hi ? 'b-hi' : 'b-lo'}${x.sel ? ' b-sel' : ''}" data-i="${i}"><title>${short(x.d)} : ${num(x.v, 2)} ${unit}</title></rect>`; }
+    if (hab[i] != null) { const y = B - hab[i] / max * (B - 4); s += `<line x1="${X - 1}" x2="${X + W + 1}" y1="${y}" y2="${y}" class="hab"/>`; }
+    s += `<text x="${X + W / 2}" y="${h - 4}" text-anchor="middle" class="ax${i === list.length - 1 ? ' strong' : ''}">${'DLMMJVS'[x.d.getDay()]}</text>`;
+  });
+  return s + '</svg>';
+}
+function courbeSVG(J, hc, w) {
+  const h = 150, B = h - 20, L = 22, max = Math.max(0.5, ...J.avg) * 1.1, x = i => L + i * (w - L - 2) / 47, y = v => B - v / max * (B - 6);
+  let s = `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Ma journée type, heure par heure">`;
+  const cw = (w - L - 2) / 47; // une demi-heure
+  for (let i = 0; i < 48; i++) if (hc.has(i) && !hc.has(i - 1)) { let j = i; while (hc.has(j + 1) && j < 47) j++; const a = Math.max(L, x(i) - cw / 2), b = Math.min(x(47), x(j) + cw / 2); s += `<rect x="${a}" y="2" width="${b - a}" height="${B - 2}" class="hc"/>`; }
+  if (hc.size) { const f = [...hc].sort((a, b) => a - b)[0]; s += `<text x="${Math.max(L + 2, x(f))}" y="14" class="ax">heures creuses</text>`; }
+  const step = max > 4 ? 2 : 1;
+  for (let v = 0; v <= max; v += step) s += `<text x="0" y="${y(v) + 4}" class="ax">${v}</text>`;
+  const pts = J.avg.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  s += `<polygon points="${x(0)},${B} ${pts} ${x(47)},${B}" class="c-area"/><polyline points="${pts}" class="c-line"/>`;
+  s += `<rect x="${x(0)}" y="${y(J.veille)}" width="${x(47) - x(0)}" height="${B - y(J.veille)}" class="c-veille"/><text x="${x(30)}" y="${y(J.veille) - 4}" class="ax ink">veille</text>`;
+  s += `<text x="${x(J.pic)}" y="${Math.max(12, y(J.avg[J.pic]) - 6)}" text-anchor="middle" class="ax ink">pic ${hh(J.pic)}</text>`;
+  for (const hr of [0, 6, 12, 18]) s += `<text x="${x(hr * 2)}" y="${h - 4}" text-anchor="middle" class="ax">${hr}h</text>`;
+  return s + `<text x="${x(47)}" y="${h - 4}" text-anchor="end" class="ax">24h</text></svg>`;
+}
+const MSG_COURBE = {
+  script: 'Le script Google doit être mis à jour pour envoyer la conso par demi-heure (voir le fichier outils/linky-script.gs, puis Déployer › Gérer les déploiements › Nouvelle version).',
+  enedis: "Enedis n'envoie pas encore ta conso par demi-heure. Dans ton espace client Enedis, active l'enregistrement de la consommation horaire : les journées arrivent ensuite dès le lendemain.",
+  reseau: "Le script Google n'a pas répondu pour la journée type. Nouvel essai demain.",
+  erreur: 'Conso API a refusé la demande de la journée type. Nouvel essai demain.'
+};
+/* Le haut de l'onglet électricité : hier, 14 jours, journée type, et quelques phrases. */
+function linkyCards() {
+  const days = db.linky?.days || {}, ks = Object.keys(days).sort(); if (!ks.length) return null;
+  const p = prix(), u = p ? '€' : 'kWh', val = v => v == null ? null : p ? v * p : v, fmt = v => p ? eur(v) : `${num(v, 1)} kWh`;
+  const last = parse(ks[ks.length - 1]), v = days[ks[ks.length - 1]], hab = habitude(days, last);
+  const delta = hab ? Math.round((v / hab - 1) * 100) : null, jn = JOURS[last.getDay()];
+  const pill = delta == null ? '' : Math.abs(delta) < 5 ? `<span class="pill">Comme un ${jn} habituel</span>` : `<span class="pill">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)} % de ${delta > 0 ? 'plus' : 'moins'} qu'un ${jn} habituel</span>`;
+  const list = Array.from({ length: 14 }, (_, i) => { const d = addDays(last, i - 13); return { d, v: val(days[ymd(d)]), kwh: days[ymd(d)] }; });
+  const habs = list.map(x => val(habitude(days, x.d)));
+  /* Quelques phrases simples. */
+  const sum = (a, b) => { let t = 0, n = 0; for (let i = a; i < b; i++) { const x = days[ymd(addDays(last, -i))]; if (x != null) { t += x; n++; } } return n >= 6 ? t : null; };
+  const w1 = sum(0, 7), w0 = sum(7, 14), pts = [];
+  if (w1 != null) pts.push(`Ces 7 derniers jours : <b>${fmt(val(w1))}</b>${w0 != null ? `, soit ${fmt(val(Math.abs(w1 - w0)))} de ${w1 >= w0 ? 'plus' : 'moins'} que les 7 jours d'avant` : ''}.`);
+  const we = [], sem = []; for (let i = 0; i < 28; i++) { const d = addDays(last, -i), x = days[ymd(d)]; if (x != null) ((d.getDay() % 6 === 0) ? we : sem).push(x); }
+  if (we.length >= 4 && sem.length >= 10) { const dif = we.reduce((a, b) => a + b, 0) / we.length - sem.reduce((a, b) => a + b, 0) / sem.length; if (Math.abs(dif) >= 0.5) pts.push(`Un jour de week-end coûte <b>${dif > 0 ? '+' : '−'}${fmt(Math.abs(val(dif)))}</b> par rapport à un jour de semaine.`); }
+  let top = null; for (let i = 0; i < 30; i++) { const d = addDays(last, -i), x = days[ymd(d)]; if (x != null && (!top || x > top.v)) top = { d, v: x }; }
+  if (top) pts.push(`Jour le plus cher des 30 derniers : <b>${short(top.d)}, ${fmt(val(top.v))}</b>.`);
+  const J = journeeType(), hc = hcSet();
+  if (J) { pts.push(`Pic de la journée vers <b>${hh(J.pic)}</b>.`); if (hc.size) { const t = J.avg.reduce((a, b) => a + b, 0), c = J.avg.reduce((a, b, i) => a + (hc.has(i) ? b : 0), 0); if (t) pts.push(`<b>${Math.round(c / t * 100)} %</b> de ta conso tombe en heures creuses.`); } }
+  const err = db.linky.curveError;
+  return {
+    hero: `<div class="card hero"><span class="muted small">${relDay(last).replace(/^./, c => c.toUpperCase())} · ${fmtDay(last)}</span>
+      <div class="bignum">${p ? eur(v * p) : num(v, 1) + ' kWh'}<em>${p ? num(v, 1) + ' kWh' : ''}</em></div>${pill}
+      ${p ? '' : '<span class="muted small">Ajoute le prix du kWh dans Réglages pour voir les euros.</span>'}</div>`,
+    j14: `<div class="card"><div class="ch"><b>Les 14 derniers jours</b><span class="muted small">${u} par jour</span></div><div id="j14"></div>
+      <div class="legend small"><span><i class="lg-lo"></i>normal</span><span><i class="lg-hi"></i>au-dessus de l'habitude</span><span><i class="lg-hab"></i>ton habitude</span></div>
+      <p class="muted small" id="j14d">Touche une barre pour voir le détail du jour.</p></div>`,
+    jt: `<div class="card"><div class="ch"><b>Ma journée type</b><span class="muted small">${J ? `kW, moyenne ${J.n} jour${J.n > 1 ? 's' : ''}` : ''}</span></div>
+      ${J ? `<div id="jt"></div><div class="veille"><b>${num(J.veille * 1000)} W</b> tournent jour et nuit${p ? `<br><span class="muted">≈ ${num(J.veille * 8760 * p)} € par an juste pour la veille</span>` : ''}</div>${hc.size ? '' : '<span class="muted small">Indique tes heures creuses dans Réglages pour les voir sur la courbe.</span>'}`
+        : `<p class="muted small">${esc(MSG_COURBE[err] || 'Elle apparaîtra avec la prochaine récupération du Linky (le matin après 8 h).')}</p>`}</div>`,
+    clair: pts.length ? `<div class="card"><b>En clair</b><ul class="pts">${pts.map(x => `<li>${x}</li>`).join('')}</ul></div>` : '',
+    draw() {
+      const c = $('#j14'); if (c) { c.innerHTML = bars14(list, habs, u, Math.max(280, c.clientWidth)); c.querySelectorAll('rect[data-i]').forEach(r => r.onclick = () => { const x = list[r.dataset.i], hb = habitude(days, x.d); c.querySelectorAll('.b-sel').forEach(e => e.classList.remove('b-sel')); r.classList.add('b-sel'); $('#j14d').innerHTML = `<b>${fmtDay(x.d)}</b> : ${num(x.kwh, 1)} kWh${p ? ' · <b>' + eur(x.kwh * p) + '</b>' : ''}${hb ? ` · habitude ${p ? eur(hb * p) : num(hb, 1) + ' kWh'}` : ''}`; }); }
+      const t = $('#jt'); if (t && J) t.innerHTML = courbeSVG(J, hc, Math.max(280, t.clientWidth));
+    }
+  };
 }
 let consoKind = 'elec', consoYear = today().getFullYear(), showAll = false, onResize = null;
 addEventListener('resize', () => onResize && onResize());
@@ -213,32 +310,38 @@ function renderConsos() {
   const delta = totPrevSame ? Math.round((totCurSame - totPrevSame) / totPrevSame * 100) : null;
   const price = parseFloat(String(db.tarifs[k]).replace(',', '.'));
   const list = [...db.conso[k]].sort((a, b) => b.d.localeCompare(a.d));
-  view.innerHTML = `
-    <h1>Consommations</h1>
-    <div class="seg" role="tablist"><button type="button" data-k="elec" class="${k === 'elec' ? 'on' : ''}">Électricité</button><button type="button" data-k="eau" class="${k === 'eau' ? 'on' : ''}">Eau</button></div>
-    <div class="grid">
-      <section class="col">
-        <div class="year"><button type="button" id="y-prev" aria-label="Année précédente">‹</button><b>${y}</b><button type="button" id="y-next" aria-label="Année suivante">›</button></div>
+  const LK = k === 'elec' ? linkyCards() : null;
+  const annee = `<div class="year"><button type="button" id="y-prev" aria-label="Année précédente">‹</button><b>${y}</b><button type="button" id="y-next" aria-label="Année suivante">›</button></div>
         <div class="kpis">
           <div class="kpi"><span>Total ${y}</span><b>${n ? num(tot, k === 'eau' ? 1 : 0) + ' ' + u : '—'}</b>${n && price ? `<em>≈ ${num(tot * price)} €</em>` : ''}</div>
           <div class="kpi"><span>Moyenne / mois</span><b>${n ? num(tot / n, k === 'eau' ? 1 : 0) + ' ' + u : '—'}</b></div>
           <div class="kpi"><span>Par rapport à ${y - 1}</span><b class="${delta > 0 ? 'warn' : delta < 0 ? 'ok' : ''}">${delta == null ? '—' : (delta > 0 ? '+' : '') + delta + ' %'}</b><em>sur les mêmes mois</em></div>
         </div>
         <div class="card"><div class="legend"><span><i style="background:${c1}"></i>${y}</span><span><i style="background:${c3}"></i>${y - 1}</span><span class="muted">${u} par mois</span></div>
-          ${list.length < 2 ? `<p class="muted">Saisis au moins deux relevés d'index (le mieux : le 1er de chaque mois). L'appli calcule ta conso mois par mois ; un mois apparaît quand il est couvert par tes relevés.</p>` : ''}
-          <div id="chart"></div></div>
-      </section>
-      <section class="col">
-        ${k === 'elec' && db.linky?.url ? `<div class="card"><b>Linky automatique</b>${linkyLine()}<span class="muted small">Les journées arrivent chaque matin depuis Enedis. Les relevés à la main ne servent plus que pour les mois sans données Linky.</span></div>` : ''}
-        <form class="card" id="f-rel"><b>Nouveau relevé</b>
+          ${list.length < 2 && !LK ? `<p class="muted">Saisis au moins deux relevés d'index (le mieux : le 1er de chaque mois). L'appli calcule ta conso mois par mois ; un mois apparaît quand il est couvert par tes relevés.</p>` : ''}
+          <div id="chart"></div></div>`;
+  const releves = `<form class="card" id="f-rel"><b>Nouveau relevé</b>
           <label for="r-d">Date du relevé</label><input id="r-d" type="date" value="${ymd(today())}" required>
           <label for="r-v">Index du compteur (${u})</label><input id="r-v" type="number" step="any" inputmode="decimal" required placeholder="${k === 'elec' ? '12450' : '842,5'}">
           <p class="err" id="r-err"></p><button type="submit" class="primary">Enregistrer le relevé</button></form>
-        <div class="card"><b>Relevés enregistrés</b>${list.length ? `<ul class="list">${(showAll ? list : list.slice(0, 8)).map(r => `<li><span>${fmtDay(parse(r.d))} ${parse(r.d).getFullYear()}</span><span>${num(r.v, 2)} ${u}</span><button type="button" class="x" data-del="${esc(r.d)}" aria-label="Supprimer ce relevé">×</button></li>`).join('')}</ul>${list.length > 8 ? `<button type="button" id="r-all">${showAll ? 'Voir moins' : `Voir les ${list.length} relevés`}</button>` : ''}` : '<p class="muted">Aucun relevé pour l\'instant.</p>'}</div>
+        <div class="card"><b>Relevés enregistrés</b>${list.length ? `<ul class="list">${(showAll ? list : list.slice(0, 8)).map(r => `<li><span>${fmtDay(parse(r.d))} ${parse(r.d).getFullYear()}</span><span>${num(r.v, 2)} ${u}</span><button type="button" class="x" data-del="${esc(r.d)}" aria-label="Supprimer ce relevé">×</button></li>`).join('')}</ul>${list.length > 8 ? `<button type="button" id="r-all">${showAll ? 'Voir moins' : `Voir les ${list.length} relevés`}</button>` : ''}` : '<p class="muted">Aucun relevé pour l\'instant.</p>'}</div>`;
+  view.innerHTML = `
+    <h1>Consommations</h1>
+    <div class="seg" role="tablist"><button type="button" data-k="elec" class="${k === 'elec' ? 'on' : ''}">Électricité</button><button type="button" data-k="eau" class="${k === 'eau' ? 'on' : ''}">Eau</button></div>
+    ${LK ? `<div class="grid">
+      <section class="col">${LK.hero}${LK.j14}${LK.jt}${LK.clair}</section>
+      <section class="col"><h2 class="sub">Mois par mois</h2>${annee}
+        <div class="card"><b>Linky automatique</b>${linkyLine()}<span class="muted small">Les journées arrivent chaque matin depuis Enedis.</span></div>
+        <details class="card"><summary><b>Relevés à la main</b> <span class="muted small">(seulement pour les mois sans Linky)</span></summary>${releves}</details>
+      </section></div>` : `<div class="grid">
+      <section class="col">${annee}</section>
+      <section class="col">
+        ${k === 'elec' && db.linky?.url ? `<div class="card"><b>Linky automatique</b>${linkyLine()}<span class="muted small">Les journées arrivent chaque matin depuis Enedis. Les relevés à la main ne servent plus que pour les mois sans données Linky.</span></div>` : ''}
+        ${releves}
       </section>
-    </div>`;
+    </div>`}`;
   const drawChart = () => { const c = $('#chart'); if (c) c.innerHTML = barsSVG(cur, prev, c1, c3, u, Math.max(280, c.clientWidth), 230); };
-  drawChart(); onResize = drawChart;
+  drawChart(); LK && LK.draw(); onResize = () => { drawChart(); LK && LK.draw(); };
   $('#r-all') && ($('#r-all').onclick = () => { showAll = !showAll; renderConsos(); });
   view.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { consoKind = b.dataset.k; renderConsos(); });
   $('#y-prev').onclick = () => { consoYear--; renderConsos(); }; $('#y-next').onclick = () => { consoYear++; renderConsos(); };
@@ -414,6 +517,7 @@ function renderReglages() {
     <form class="card" id="f-tar"><b>Tarifs (pour estimer le coût)</b>
       <label for="t-e">Prix du kWh (€)</label><input id="t-e" inputmode="decimal" value="${esc(db.tarifs.elec)}" placeholder="0,2016">
       <label for="t-w">Prix du m³ d'eau (€)</label><input id="t-w" inputmode="decimal" value="${esc(db.tarifs.eau)}" placeholder="4,30">
+      <label for="t-hc">Heures creuses (facultatif)</label><input id="t-hc" value="${esc(db.tarifs.hc || '')}" placeholder="22h30-6h30 (plusieurs plages : 1h-7h, 13h-15h)">
       <button type="submit">Enregistrer</button><p class="ok small" id="t-ok"></p></form>
   </section><section class="col">
     <div class="card"><b>Version ${VERSION}</b><span class="muted small">Mise à jour du ${DATE}</span><ul class="small notes">${NOTES.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>
@@ -434,7 +538,7 @@ function renderReglages() {
   const showErr = m => { let p = $('#f-lk .err'); if (!p) { p = document.createElement('p'); p.className = 'err'; $('#f-lk .row').before(p); } p.textContent = m; };
   $('#lk-del') && ($('#lk-del').onclick = () => { delete db.linky; changed(); renderReglages(); });
   $('#f-pre').onsubmit = e => { e.preventDefault(); try { localStorage.setItem('suivi-maison-prenom', $('#p-n').value.trim()); } catch (x) {} $('#p-ok').textContent = 'Prénom enregistré.'; };
-  $('#f-tar').onsubmit = e => { e.preventDefault(); db.tarifs.elec = $('#t-e').value; db.tarifs.eau = $('#t-w').value; changed(); $('#t-ok').textContent = 'Tarifs enregistrés.'; };
+  $('#f-tar').onsubmit = e => { e.preventDefault(); db.tarifs.elec = $('#t-e').value; db.tarifs.eau = $('#t-w').value; db.tarifs.hc = $('#t-hc').value.trim(); changed(); $('#t-ok').textContent = 'Tarifs enregistrés.'; };
   $('#s-exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' })); a.download = `suivi-maison-${ymd(today())}.json`; a.click(); };
   $('#s-imp').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const o = JSON.parse(await f.text()); if (!o.nets) throw 0; db = migrate(o); resetEditors(); changed(); route(); } catch (x) { $('#s-err').textContent = "Ce fichier n'est pas une sauvegarde de l'appli."; } };
   for (const k of ['eau', 'elec']) $('#s-ex-' + k).onclick = () => { db.nets[k] = seed().nets[k]; resetEditors(); changed(); location.hash = '#reseaux'; netKind = k; route(); };
