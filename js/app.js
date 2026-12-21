@@ -4,7 +4,7 @@ import { tokenValid, store, loadLocal, save, signIn, openDrive, createDrive, pic
 import { seed } from './data.js';
 import { Editor } from './editor.js';
 import { ICONS } from './icons.js';
-import { linkySync } from './linky.js';
+import { linkySync, veoliaSync } from './linky.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -54,6 +54,8 @@ function monthly(kind) {
   /* On ne garde que les mois couverts à 90 % ou plus par les relevés : un mois à moitié relevé fausserait la comparaison. */
   /* Électricité : les journées du Linky remplacent les relevés à la main quand elles couvrent le mois. */
   if (kind === 'elec' && db.linky?.days) for (const [d, v] of Object.entries(db.linky.days)) { const k = d.slice(0, 7); lm[k] = (lm[k] || 0) + v; lc[k] = (lc[k] || 0) + 1; }
+  /* Eau : pareil avec les journées Veolia (en litres → m³). */
+  if (kind === 'eau' && db.veolia?.days) for (const [d, v] of Object.entries(db.veolia.days)) { const k = d.slice(0, 7); lm[k] = (lm[k] || 0) + v / 1000; lc[k] = (lc[k] || 0) + 1; }
   for (const k in lm) { const [y, mo] = k.split('-').map(Number); if (lc[k] >= new Date(y, mo, 0).getDate() * 0.9) { m[k] = lm[k]; cov[k] = lc[k]; } }
   for (const k in m) { const [y, mo] = k.split('-').map(Number); if (cov[k] < new Date(y, mo, 0).getDate() * 0.9) delete m[k]; }
   return m;
@@ -73,7 +75,7 @@ function barsSVG(cur, prev, col, col2, unit, w = 320, h = 200) {
   return s + '</svg>';
 }
 function niceStep(max) { const p = Math.pow(10, Math.floor(Math.log10(max))); for (const k of [1, 2, 2.5, 5, 10]) if (max / (k * p) <= 5) return k * p; return 10 * p; }
-const COLORS = { elec: ['#0a5cff', '#0a3fb0', '#9db7f5'], eau: ['#1D9E75', '#0F6E56', '#9FE1CB'] };
+const COLORS = { elec: ['#0a5cff', '#0a3fb0', '#9db7f5'], eau: ['#0a5cff', '#0a3fb0', '#9db7f5'] };
 function lastMonths(kind, n) {
   const m = monthly(kind), out = [], t = today();
   for (let i = n; i >= 1; i--) { const d = new Date(t.getFullYear(), t.getMonth() - i, 1); out.push({ d, v: m[mk(d.getFullYear(), d.getMonth())] ?? null, prev: m[mk(d.getFullYear() - 1, d.getMonth())] ?? null }); }
@@ -166,12 +168,12 @@ function renderAccueil() {
   const nextC = db.collectes.map(c => ({ c, d: nextCollecte(c) })).filter(x => x.d).sort((a, b) => a.d - b.d).slice(0, 3);
   const consoCard = kind => {
     const m = lastMonths(kind, 6), withV = m.filter(x => x.v != null), last = withV[withV.length - 1], [c1, c2, c3] = COLORS[kind];
-    if (!withV.length) return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b></div><span class="muted">${kind === 'elec' && db.linky?.url ? 'Le Linky remplira cette carte dès la première récupération.' : 'Pas encore de mois complet. Saisis ton index le 1er du mois pour voir ta conso.'}</span>${kind === 'elec' ? linkyLine() : ''}</a>`;
+    if (!withV.length) return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b></div><span class="muted">${kind === 'elec' && db.linky?.url ? 'Le Linky remplira cette carte dès la première récupération.' : kind === 'eau' && db.veolia?.on ? 'Veolia remplira cette carte dès la première récupération.' : 'Pas encore de mois complet. Saisis ton index le 1er du mois pour voir ta conso.'}</span>${kind === 'elec' ? linkyLine() : veoliaLine()}</a>`;
     const max = Math.max(...withV.map(x => x.v));
     const delta = last.prev ? Math.round((last.v - last.prev) / last.prev * 100) : null;
     return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b><b>${num(last.v, kind === 'eau' ? 1 : 0)} ${UNIT[kind]}</b></div>
       <div class="mini">${m.map((x, i) => `<i style="height:${x.v ? Math.max(4, x.v / max * 100) : 2}%;background:${i === m.length - 1 ? c2 : c3}" title="${MOIS[x.d.getMonth()]} : ${x.v ? num(x.v) : '—'}"></i>`).join('')}</div>
-      <span class="muted">${MOIS[last.d.getMonth()]} ${last.d.getFullYear()}${delta != null ? ` · ${delta > 0 ? '+' : ''}${delta} % par rapport à l'an dernier` : ''}</span>${kind === 'elec' ? linkyLine() : ''}</a>`;
+      <span class="muted">${MOIS[last.d.getMonth()]} ${last.d.getFullYear()}${delta != null ? ` · ${delta > 0 ? '+' : ''}${delta} % par rapport à l'an dernier` : ''}</span>${kind === 'elec' ? linkyLine() : veoliaLine()}</a>`;
   };
   view.innerHTML = `
     <h1>Bonjour</h1><p class="muted big">${fmtDay(t).replace(/^./, c => c.toUpperCase())}</p>
@@ -197,6 +199,12 @@ function renderAccueil() {
 }
 
 /* Ligne d'état du Linky : conso d'hier, ou l'erreur à corriger. */
+function veoliaLine() {
+  const V = db.veolia; if (!V?.on) return '';
+  if (V.error) return `<span class="small err">Veolia : ${esc(V.error)}</span>`;
+  const ks = Object.keys(V.days || {}).sort(), d = ks[ks.length - 1]; if (!d) return '<span class="small muted">Veolia : en attente de la première récupération.</span>';
+  const p = prixEau(); return `<span class="small">Veolia · ${relDay(parse(d)).replace(/^./, c => c.toUpperCase())} : <b>${p ? eur(V.days[d] * p) + '</b> (' + num(V.days[d]) + ' L)' : num(V.days[d]) + ' L</b>'}</span>`;
+}
 function linkyLine() {
   const L = db.linky; if (!L?.url) return '';
   if (L.error) return `<span class="warn small">Linky : ${esc(L.error)}</span>`;
@@ -204,8 +212,9 @@ function linkyLine() {
   const d = ds[ds.length - 1]; const p = prix(); return `<span class="small">Linky · ${relDay(parse(d)).replace(/^./, c => c.toUpperCase())} : <b>${p ? eur(L.days[d] * p) + '</b> (' + num(L.days[d], 1) + ' kWh)' : num(L.days[d], 1) + ' kWh</b>'}</span>`;
 }
 /* ---------- Électricité au jour le jour (Linky) ---------- */
+const prixEau = () => { const p = parseFloat(String(db.tarifs.eau || '').replace(',', '.')); return p > 0 ? p / 1000 : 0; }; // € par litre
 const prix = () => { const p = parseFloat(String(db.tarifs.elec || '').replace(',', '.')); return p > 0 ? p : 0; };
-const eur = v => `${num(v, v < 10 ? 2 : 0)} €`;
+const eur = v => v < 10 ? `${Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : `${num(v)} €`;
 const short = d => `${JOURS[d.getDay()].slice(0, 3)}. ${d.getDate()} ${MOIS[d.getMonth()]}`;
 /* Ton habitude pour un jour : la moyenne du même jour de la semaine sur les 6 semaines d'avant. */
 function habitude(days, d) {
@@ -264,9 +273,11 @@ const MSG_COURBE = {
   erreur: 'Conso API a refusé la demande de la journée type. Nouvel essai demain.'
 };
 /* Le haut de l'onglet électricité : hier, 14 jours, journée type, et quelques phrases. */
-function linkyCards() {
-  const days = db.linky?.days || {}, ks = Object.keys(days).sort(); if (!ks.length) return null;
-  const p = prix(), u = p ? '€' : 'kWh', val = v => v == null ? null : p ? v * p : v, fmt = v => p ? eur(v) : `${num(v, 1)} kWh`;
+function dayCards(kind) {
+  const elec = kind === 'elec', days = (elec ? db.linky?.days : db.veolia?.days) || {}, ks = Object.keys(days).sort(); if (!ks.length) return null;
+  const U = elec ? 'kWh' : 'L', D = elec ? 1 : 0, q = (v, d = D) => `${num(v, d)} ${U}`;
+  const p = elec ? prix() : prixEau(), u = p ? '€' : U, val = v => v == null ? null : p ? v * p : v, fmt = v => p ? eur(v) : q(v);
+  const cher = p ? 'cher' : (elec ? 'gourmand' : 'gourmand en eau'), coute = p ? 'coûte' : 'consomme';
   const last = parse(ks[ks.length - 1]), v = days[ks[ks.length - 1]], hab = habitude(days, last);
   const delta = hab ? Math.round((v / hab - 1) * 100) : null, jn = JOURS[last.getDay()];
   const pill = delta == null ? '' : Math.abs(delta) < 5 ? `<span class="pill">Comme un ${jn} habituel</span>` : `<span class="pill">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)} % de ${delta > 0 ? 'plus' : 'moins'} qu'un ${jn} habituel</span>`;
@@ -277,25 +288,26 @@ function linkyCards() {
   const w1 = sum(0, 7), w0 = sum(7, 14), pts = [];
   if (w1 != null) pts.push(`Ces 7 derniers jours : <b>${fmt(val(w1))}</b>${w0 != null ? `, soit ${fmt(val(Math.abs(w1 - w0)))} de ${w1 >= w0 ? 'plus' : 'moins'} que les 7 jours d'avant` : ''}.`);
   const we = [], sem = []; for (let i = 0; i < 28; i++) { const d = addDays(last, -i), x = days[ymd(d)]; if (x != null) ((d.getDay() % 6 === 0) ? we : sem).push(x); }
-  if (we.length >= 4 && sem.length >= 10) { const dif = we.reduce((a, b) => a + b, 0) / we.length - sem.reduce((a, b) => a + b, 0) / sem.length; if (Math.abs(dif) >= 0.5) pts.push(`Un jour de week-end coûte <b>${dif > 0 ? '+' : '−'}${fmt(Math.abs(val(dif)))}</b> par rapport à un jour de semaine.`); }
+  if (we.length >= 4 && sem.length >= 10) { const dif = we.reduce((a, b) => a + b, 0) / we.length - sem.reduce((a, b) => a + b, 0) / sem.length; if (Math.abs(dif) >= (elec ? 0.5 : 10)) pts.push(`Un jour de week-end ${coute} <b>${dif > 0 ? '+' : '−'}${fmt(Math.abs(val(dif)))}</b> par rapport à un jour de semaine.`); }
   let top = null; for (let i = 0; i < 30; i++) { const d = addDays(last, -i), x = days[ymd(d)]; if (x != null && (!top || x > top.v)) top = { d, v: x }; }
-  if (top) pts.push(`Jour le plus cher des 30 derniers : <b>${short(top.d)}, ${fmt(val(top.v))}</b>.`);
-  const J = journeeType(), hc = hcSet();
+  if (top) pts.push(`Jour le plus ${cher} des 30 derniers : <b>${short(top.d)}, ${fmt(val(top.v))}</b>.`);
+  const J = elec ? journeeType() : null, hc = hcSet();
   if (J) { pts.push(`Pic de la journée vers <b>${hh(J.pic)}</b>.`); if (hc.size) { const t = J.avg.reduce((a, b) => a + b, 0), c = J.avg.reduce((a, b, i) => a + (hc.has(i) ? b : 0), 0); if (t) pts.push(`<b>${Math.round(c / t * 100)} %</b> de ta conso tombe en heures creuses.`); } }
-  const err = db.linky.curveError;
+  const err = elec ? db.linky.curveError : '';
+  if (!elec) { const mo = ks.filter(k => k.slice(0, 7) === ks[ks.length - 1].slice(0, 7)); if (mo.length >= 3) pts.push(`En moyenne ce mois-ci : <b>${q(mo.reduce((a, k) => a + days[k], 0) / mo.length)}</b> par jour${p ? ` (${eur(mo.reduce((a, k) => a + days[k], 0) / mo.length * p)})` : ''}.`); }
   return {
     hero: `<div class="card hero"><span class="muted small">${relDay(last).replace(/^./, c => c.toUpperCase())} · ${fmtDay(last)}</span>
-      <div class="bignum">${p ? eur(v * p) : num(v, 1) + ' kWh'}<em>${p ? num(v, 1) + ' kWh' : ''}</em></div>${pill}
-      ${p ? '' : '<span class="muted small">Ajoute le prix du kWh dans Réglages pour voir les euros.</span>'}</div>`,
+      <div class="bignum">${p ? eur(v * p) : q(v)}<em>${p ? q(v) : ''}</em></div>${pill}
+      ${p ? '' : `<span class="muted small">Ajoute le prix ${elec ? 'du kWh' : 'du m³'} dans Réglages pour voir les euros.</span>`}</div>`,
     j14: `<div class="card"><div class="ch"><b>Les 14 derniers jours</b><span class="muted small">${u} par jour</span></div><div id="j14"></div>
       <div class="legend small"><span><i class="lg-lo"></i>normal</span><span><i class="lg-hi"></i>au-dessus de l'habitude</span><span><i class="lg-hab"></i>ton habitude</span></div>
       <p class="muted small" id="j14d">Touche une barre pour voir le détail du jour.</p></div>`,
-    jt: `<div class="card"><div class="ch"><b>Ma journée type</b><span class="muted small">${J ? `kW, moyenne ${J.n} jour${J.n > 1 ? 's' : ''}` : ''}</span></div>
+    jt: !elec ? '' : `<div class="card"><div class="ch"><b>Ma journée type</b><span class="muted small">${J ? `kW, moyenne ${J.n} jour${J.n > 1 ? 's' : ''}` : ''}</span></div>
       ${J ? `<div id="jt"></div><div class="veille"><b>${num(J.veille * 1000)} W</b> tournent jour et nuit${p ? `<br><span class="muted">≈ ${num(J.veille * 8760 * p)} € par an juste pour la veille</span>` : ''}</div>${hc.size ? '' : '<span class="muted small">Indique tes heures creuses dans Réglages pour les voir sur la courbe.</span>'}`
         : `<p class="muted small">${esc(MSG_COURBE[err] || 'Elle apparaîtra avec la prochaine récupération du Linky (le matin après 8 h).')}</p>`}</div>`,
     clair: pts.length ? `<div class="card"><b>En clair</b><ul class="pts">${pts.map(x => `<li>${x}</li>`).join('')}</ul></div>` : '',
     draw() {
-      const c = $('#j14'); if (c) { c.innerHTML = bars14(list, habs, u, Math.max(280, c.clientWidth)); c.querySelectorAll('rect[data-i]').forEach(r => r.onclick = () => { const x = list[r.dataset.i], hb = habitude(days, x.d); c.querySelectorAll('.b-sel').forEach(e => e.classList.remove('b-sel')); r.classList.add('b-sel'); $('#j14d').innerHTML = `<b>${fmtDay(x.d)}</b> : ${num(x.kwh, 1)} kWh${p ? ' · <b>' + eur(x.kwh * p) + '</b>' : ''}${hb ? ` · habitude ${p ? eur(hb * p) : num(hb, 1) + ' kWh'}` : ''}`; }); }
+      const c = $('#j14'); if (c) { c.innerHTML = bars14(list, habs, u, Math.max(280, c.clientWidth)); c.querySelectorAll('rect[data-i]').forEach(r => r.onclick = () => { const x = list[r.dataset.i], hb = habitude(days, x.d); c.querySelectorAll('.b-sel').forEach(e => e.classList.remove('b-sel')); r.classList.add('b-sel'); $('#j14d').innerHTML = `<b>${fmtDay(x.d)}</b> : ${q(x.kwh)}${p ? ' · <b>' + eur(x.kwh * p) + '</b>' : ''}${hb ? ` · habitude ${p ? eur(hb * p) : q(hb)}` : ''}`; }); }
       const t = $('#jt'); if (t && J) t.innerHTML = courbeSVG(J, hc, Math.max(280, t.clientWidth));
     }
   };
@@ -310,7 +322,9 @@ function renderConsos() {
   const delta = totPrevSame ? Math.round((totCurSame - totPrevSame) / totPrevSame * 100) : null;
   const price = parseFloat(String(db.tarifs[k]).replace(',', '.'));
   const list = [...db.conso[k]].sort((a, b) => b.d.localeCompare(a.d));
-  const LK = k === 'elec' ? linkyCards() : null;
+  const LK = dayCards(k);
+  const autoCard = k === 'elec' ? `<div class="card"><b>Linky automatique</b>${linkyLine()}<span class="muted small">Les journées arrivent chaque matin depuis Enedis.</span></div>`
+    : `<div class="card"><b>Veolia automatique</b>${veoliaLine()}<span class="muted small">Le compteur télérelevé envoie une fois par jour ; Veolia publie avec au moins un jour de retard.</span></div>`;
   const annee = `<div class="year"><button type="button" id="y-prev" aria-label="Année précédente">‹</button><b>${y}</b><button type="button" id="y-next" aria-label="Année suivante">›</button></div>
         <div class="kpis">
           <div class="kpi"><span>Total ${y}</span><b>${n ? num(tot, k === 'eau' ? 1 : 0) + ' ' + u : '—'}</b>${n && price ? `<em>≈ ${num(tot * price)} €</em>` : ''}</div>
@@ -331,12 +345,13 @@ function renderConsos() {
     ${LK ? `<div class="grid">
       <section class="col">${LK.hero}${LK.j14}${LK.jt}${LK.clair}</section>
       <section class="col"><h2 class="sub">Mois par mois</h2>${annee}
-        <div class="card"><b>Linky automatique</b>${linkyLine()}<span class="muted small">Les journées arrivent chaque matin depuis Enedis.</span></div>
-        <details class="card"><summary><b>Relevés à la main</b> <span class="muted small">(seulement pour les mois sans Linky)</span></summary>${releves}</details>
+        ${autoCard}
+        <details class="card"><summary><b>Relevés à la main</b> <span class="muted small">(seulement pour les mois sans ${k === 'elec' ? 'Linky' : 'Veolia'})</span></summary>${releves}</details>
       </section></div>` : `<div class="grid">
       <section class="col">${annee}</section>
       <section class="col">
         ${k === 'elec' && db.linky?.url ? `<div class="card"><b>Linky automatique</b>${linkyLine()}<span class="muted small">Les journées arrivent chaque matin depuis Enedis. Les relevés à la main ne servent plus que pour les mois sans données Linky.</span></div>` : ''}
+        ${k === 'eau' && db.veolia?.on ? autoCard : ''}
         ${releves}
       </section>
     </div>`}`;
@@ -512,6 +527,12 @@ function renderReglages() {
       <p class="muted small">${db.linky?.url ? `${Object.keys(db.linky.days || {}).length} jours récupérés${db.linky.lastOk ? ' · dernière récupération ' + relDay(parse(db.linky.lastOk)) : ''}` : ''}</p>
       ${db.linky?.error ? `<p class="err">${esc(db.linky.error)}</p>` : ''}
       <div class="row"><button type="submit">Enregistrer et récupérer</button>${db.linky?.url ? '<button type="button" id="lk-del">Retirer</button>' : ''}</div><p class="ok small" id="lk-ok"></p></form>
+    <div class="card" id="veo"><b>Eau automatique (Veolia)</b>
+      <p class="muted small">Ton compteur d'eau est télérelevé : le script Google peut aller chercher ta conso de chaque jour sur ton espace client eau.veolia.fr. Ton e-mail et ton mot de passe Veolia ne passent jamais par l'appli : tu les tapes toi-même dans le script Google (Paramètres du projet › Propriétés du script : <b>VEOLIA_EMAIL</b> et <b>VEOLIA_MDP</b>).</p>
+      ${db.linky?.url ? '' : '<p class="muted small">Il faut d\'abord régler le Linky automatique ci-dessus (même script Google).</p>'}
+      ${db.veolia?.on ? `<p class="muted small">${Object.keys(db.veolia.days || {}).length} jours récupérés${db.veolia.lastOk ? ' · dernière récupération ' + relDay(parse(db.veolia.lastOk)) : ''}${db.veolia.index ? ` · index ${num(db.veolia.index.m3, 3)} m³ le ${fmtDay(parse(db.veolia.index.d))}` : ''}</p>` : ''}
+      ${db.veolia?.error ? `<p class="err">${esc(db.veolia.error)}</p>` : ''}
+      <div class="row">${db.veolia?.on ? '<button type="button" id="veo-go">Récupérer maintenant</button><button type="button" id="veo-off">Désactiver</button>' : `<button type="button" id="veo-on" ${db.linky?.url ? '' : 'disabled'}>Activer</button>`}</div><p class="ok small" id="veo-ok"></p></div>
     <form class="card" id="f-pre"><b>Ton prénom sur cet appareil</b><span class="muted small">Affiché quand tu valides une tâche (« Sorti par … »).</span>
       <label for="p-n">Prénom</label><input id="p-n" autocomplete="given-name" value="${esc(prenom())}"><button type="submit">Enregistrer</button><p class="ok small" id="p-ok"></p></form>
     <form class="card" id="f-tar"><b>Tarifs (pour estimer le coût)</b>
@@ -536,6 +557,10 @@ function renderReglages() {
     $('#lk-ok').textContent = db.linky.error ? '' : `${Object.keys(db.linky.days || {}).length} jours de consommation récupérés.`;
   };
   const showErr = m => { let p = $('#f-lk .err'); if (!p) { p = document.createElement('p'); p.className = 'err'; $('#f-lk .row').before(p); } p.textContent = m; };
+  const veoGo = async () => { $('#veo-ok').textContent = 'Récupération en cours…'; await veoliaSync(db, true); changed(); renderReglages(); if (!db.veolia.error) $('#veo-ok').textContent = `${Object.keys(db.veolia.days || {}).length} jours de consommation d'eau récupérés.`; };
+  $('#veo-on') && ($('#veo-on').onclick = () => { db.veolia = Object.assign(db.veolia || {}, { on: true, error: '' }); veoGo(); });
+  $('#veo-go') && ($('#veo-go').onclick = veoGo);
+  $('#veo-off') && ($('#veo-off').onclick = () => { db.veolia.on = false; changed(); renderReglages(); });
   $('#lk-del') && ($('#lk-del').onclick = () => { delete db.linky; changed(); renderReglages(); });
   $('#f-pre').onsubmit = e => { e.preventDefault(); try { localStorage.setItem('suivi-maison-prenom', $('#p-n').value.trim()); } catch (x) {} $('#p-ok').textContent = 'Prénom enregistré.'; };
   $('#f-tar').onsubmit = e => { e.preventDefault(); db.tarifs.elec = $('#t-e').value; db.tarifs.eau = $('#t-w').value; db.tarifs.hc = $('#t-hc').value.trim(); changed(); $('#t-ok').textContent = 'Tarifs enregistrés.'; };
@@ -600,7 +625,11 @@ function startPolling() {
 
 /* ---------- Démarrage ---------- */
 route();
-async function autoLinky() { const before = JSON.stringify(db.linky || null), added = await linkySync(db); if (JSON.stringify(db.linky || null) !== before) { changed(); if (added) route(); } }
+async function autoLinky() {
+  const before = JSON.stringify([db.linky || null, db.veolia || null]);
+  const a = await linkySync(db), b = await veoliaSync(db);
+  if (JSON.stringify([db.linky || null, db.veolia || null]) !== before) { changed(); if (a || b) route(); }
+}
 autoLinky();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) autoLinky(); });
 /* Google : la première fois, un bandeau pour se connecter et choisir le fichier.

@@ -94,3 +94,14 @@ Si tu modifies le script plus tard : **Déployer › Gérer les déploiements** 
 - Le dépôt GitHub ne contient aucune donnée personnelle.
 - Le fichier de données (y compris les mots de passe Wi-Fi et les codes que tu y notes) reste dans ton Google Drive, visible seulement par les comptes avec qui tu partages le dossier.
 - L'appli ne peut lire et écrire que son propre fichier de données, pas le reste de vos Drive.
+
+
+## Eau automatique (Veolia, compteur télérelevé)
+
+Le même script Google (`outils/linky-script.gs`) sait aussi aller chercher ta conso d'eau de chaque jour sur ton espace client **eau.veolia.fr**.
+
+1. Dans le projet Apps Script « Ma maison - relais Linky », recopie la dernière version de `outils/linky-script.gs`, enregistre, puis **Déployer › Gérer les déploiements › crayon › Version : Nouvelle version › Déployer** (l'adresse /exec ne change pas).
+2. **Paramètres du projet** (roue crantée) › **Propriétés du script** › ajoute `VEOLIA_EMAIL` et `VEOLIA_MDP` (ton identifiant Veolia). Tape-les toi-même : ils ne sont ni dans le code, ni dans l'appli, ni sur GitHub.
+3. Dans l'appli : **Réglages › Eau automatique (Veolia) › Activer**.
+
+La première demande enregistre l'empreinte de ton token dans la propriété `EMPREINTE_APPLI` : seule ton appli peut ensuite demander l'eau. Si tu changes de token, supprime cette propriété.

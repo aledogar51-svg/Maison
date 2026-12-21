@@ -75,3 +75,36 @@ export function parseCourbe(data) {
   for (const [jour, a] of Object.entries(acc)) if (a.filter(x => x[1]).length >= 44) out[jour] = a.map(([s, n]) => n ? Math.round(s / n * 1000) / 1000 : null);
   return out;
 }
+
+/* ---------- Eau : Veolia (compteur télérelevé), par le même script Google ---------- */
+const MSG_EAU = {
+  'veolia-identifiants': 'Ajoute VEOLIA_EMAIL et VEOLIA_MDP dans les propriétés du script Google (Paramètres du projet › Propriétés du script).',
+  'veolia-connexion': "Veolia a refusé la connexion : vérifie l'e-mail et le mot de passe dans les propriétés du script (ton compte doit être sur eau.veolia.fr).",
+  'appli': "Le script attend un autre token : dans le script Google, supprime la propriété EMPREINTE_APPLI puis réessaie.",
+  'type': "Le script Google n'est pas à jour : il faut y recopier la dernière version (outils/linky-script.gs) et le redéployer.",
+  'dates': 'Demande mal formée.', 'token': 'Token Conso API absent : règle d\'abord le Linky automatique.'
+};
+/* Une demande par jour après 9 h. On redemande toujours les 10 derniers jours : Veolia complète parfois avec retard. */
+export async function veoliaSync(db, force = false) {
+  const V = db.veolia, L = db.linky; if (!V?.on || !L?.url || !L?.token) return false;
+  const now = new Date(), today = ymd(now);
+  if (!force && (V.lastTry === today || now.getHours() < 9)) return false;
+  V.lastTry = today; V.days = V.days || {};
+  const ks = Object.keys(V.days).sort();
+  const startD = ks.length ? (() => { const [y, m, d] = ks[ks.length - 1].split('-').map(Number); return new Date(y, m - 1, d - 10); })() : new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364);
+  let j;
+  try { const r = await fetch(`${L.url}?type=eau&token=${encodeURIComponent(L.token)}&dateDebut=${ymd(startD)}&dateFin=${today}`); j = await r.json(); }
+  catch (e) { V.error = "Le script Google n'a pas répondu. Nouvel essai demain."; V.lastTry = ''; return false; }
+  if (j.erreur) { V.error = MSG_EAU[j.erreur] || `Veolia n'a pas renvoyé tes consommations (${j.erreur}${j.detail ? ' : ' + j.detail : ''}).`; return false; }
+  if (j.status !== 200 || !j.data) { V.error = `Erreur du script (${j.status}). Nouvel essai demain.`; return false; }
+  let added = 0;
+  for (const x of j.data.jours || []) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(x.d)) continue;
+    const l = Number(x.l);
+    if (x.l != null && !isNaN(l) && l >= 0 && x.d < today) { if (V.days[x.d] == null) added++; V.days[x.d] = l; }
+    if (x.m3 != null && !isNaN(Number(x.m3)) && (!V.index || x.d >= V.index.d)) V.index = { d: x.d, m3: Number(x.m3) };
+  }
+  V.error = ''; V.lastOk = today;
+  if (!Object.keys(V.days).length) V.error = "Veolia n'a renvoyé aucune journée : vérifie que ton compteur est bien télérelevé dans ton espace client.";
+  return added > 0;
+}
