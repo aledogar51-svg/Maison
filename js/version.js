@@ -3,7 +3,7 @@
 export const VERSION = '1.5';
 export const DATE = '21/12/2026';
 export const NOTES = [
-  'Poubelles : bouton « C\'est fait » sur l\'accueil, visible par vous deux',
+  'Poubelles : boutons « C\'est fait » et « Pas besoin » sur l\'accueil, visibles par vous deux',
   'Rappels dans Google Agenda (la veille à 19h) depuis l\'onglet Calendrier',
   'Mises à jour plus sûres (plus de mélange entre deux versions) et bouton « Réparer et recharger » si l\'appli ne démarre pas',
   'Linky : le script Google ne contient plus aucun secret, le token se colle dans l\'appli',

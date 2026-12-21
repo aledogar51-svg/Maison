@@ -103,3 +103,5 @@ details.dx{border-top:1px solid var(--line);padding:8px 0}details.dx summary{cur
 .card.alert.done{background:color-mix(in srgb,var(--green) 12%,var(--card));border-color:var(--green)}
 .link-btn{border:0;background:none;min-height:32px;padding:0;color:var(--muted);text-decoration:underline}
 .small-btn{min-height:36px;padding:0 10px;font-size:14px;text-decoration:none;flex:none}
+.card.alert.skip{background:var(--panel);border-color:var(--line)}
+.acts2{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.acts2 button{margin:0}

@@ -157,8 +157,8 @@ function renderAccueil() {
       const key = c.id + '|' + ymd(d), done = (db.sortis || {})[key];
       const titre = n === 1 ? `Ce soir : sortir ${esc(c.nom)}` : `Collecte aujourd'hui : ${esc(c.nom)}`;
       alerts.push(done
-        ? `<div class="card alert done"><b>${esc(c.nom)} : sorti</b><span>Par ${esc(done.par)}, ${relDay(parse(done.a.slice(0, 10)))} à ${done.a.slice(11, 16).replace(':', 'h')}</span><button type="button" class="link-btn" data-undo="${esc(key)}">Annuler</button></div>`
-        : `<div class="card alert" style="--c:${esc(c.couleur || '#EF9F27')}"><b>${titre}</b><span>${n === 1 ? 'Collecte demain matin' : (c.veille !== false ? 'Normalement sorti hier soir' : 'À sortir ce matin')}</span><button type="button" class="primary" data-sorti="${esc(key)}">C'est fait</button></div>`);
+        ? `<div class="card alert ${done.skip ? 'skip' : 'done'}"><b>${esc(c.nom)} : ${done.skip ? 'pas sorti cette fois (pas besoin)' : 'sorti'}</b><span>${done.skip ? 'Décidé' : 'Fait'} par ${esc(done.par)}, ${relDay(parse(done.a.slice(0, 10)))} à ${done.a.slice(11, 16).replace(':', 'h')}</span><button type="button" class="link-btn" data-undo="${esc(key)}">Annuler</button></div>`
+        : `<div class="card alert" style="--c:${esc(c.couleur || '#EF9F27')}"><b>${titre}</b><span>${n === 1 ? 'Collecte demain matin' : (c.veille !== false ? 'Normalement sorti hier soir' : 'À sortir ce matin')}</span><div class="acts2"><button type="button" class="primary" data-sorti="${esc(key)}">C'est fait</button><button type="button" data-skip="${esc(key)}">Pas besoin</button></div></div>`);
     }
   }
   const ent = db.entretien.map(e => ({ e, d: due(e) })).filter(x => x.d && x.d <= addDays(t, 14)).sort((a, b) => a.d - b.d);
@@ -190,7 +190,9 @@ function renderAccueil() {
       </section>
     </div>`;
   view.querySelectorAll('[data-kind]').forEach(a => a.onclick = () => { consoKind = a.dataset.kind; });
-  view.querySelectorAll('[data-sorti]').forEach(b => b.onclick = () => { const n = new Date(); (db.sortis ||= {})[b.dataset.sorti] = { par: prenom(), a: `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}` }; nettoyerSortis(); changed(); renderAccueil(); });
+  const marquer = (key, skip) => { const n = new Date(); (db.sortis ||= {})[key] = { par: prenom(), a: `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}`, ...(skip ? { skip: true } : {}) }; nettoyerSortis(); changed(); renderAccueil(); };
+  view.querySelectorAll('[data-sorti]').forEach(b => b.onclick = () => marquer(b.dataset.sorti, false));
+  view.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => marquer(b.dataset.skip, true));
   view.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { delete db.sortis[b.dataset.undo]; changed(); renderAccueil(); });
 }
 
