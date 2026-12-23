@@ -67,15 +67,22 @@ function eau(p, token) {
     // 3. Les journées, mois par mois.
     const mois = [];
     for (let d = new Date(p.dateDebut.slice(0, 7) + '-01T12:00:00'); d <= new Date(p.dateFin + 'T12:00:00'); d.setMonth(d.getMonth() + 1)) mois.push([d.getFullYear(), d.getMonth() + 1]);
-    const reps = UrlFetchApp.fetchAll(mois.map(([a, m]) => Object.assign({ url: VEOLIA.api + '/consommations/' + ab.id_abonnement + '/journalieres?annee=' + a + '&mois=' + m + '&numero-pds=' + encodeURIComponent(fa.numero_pds) + '&date-debut-abonnement=' + encodeURIComponent(fa.date_debut_abonnement) }, opt)));
-    const jours = [];
-    reps.forEach(x => {
-      if (x.getResponseCode() !== 200) return;
-      let l = JSON.parse(x.getContentText()); if (!Array.isArray(l)) l = l.consommations || l.data || [];
-      for (const j of l) jours.push({ d: String(j.date_releve || '').slice(0, 10), l: j.consommation && j.consommation.litre, m3: j.index && j.index.m3, fiab: j.fiabilite_index });
-    });
-    const texte = JSON.stringify({ status: 200, data: { jours: jours, compteur: ab.numero_compteur } });
-    if (texte.length < 90000) cache.put(cle, texte, 21600);
+    // Par paquets de 3 mois, comme le site : Veolia refuse les demandes trop nombreuses en même temps.
+    const url = ([a, m]) => VEOLIA.api + '/consommations/' + ab.id_abonnement + '/journalieres?annee=' + a + '&mois=' + m + '&numero-pds=' + encodeURIComponent(fa.numero_pds) + '&date-debut-abonnement=' + encodeURIComponent(fa.date_debut_abonnement);
+    const jours = [], manques = [];
+    for (let i = 0; i < mois.length; i += 3) {
+      const paquet = mois.slice(i, i + 3);
+      let reps = UrlFetchApp.fetchAll(paquet.map(x => Object.assign({ url: url(x) }, opt)));
+      paquet.forEach((x, k) => {
+        let rep = reps[k];
+        for (let essai = 1; essai <= 2 && (rep.getResponseCode() === 429 || rep.getResponseCode() >= 500); essai++) { Utilities.sleep(1500 * essai); rep = UrlFetchApp.fetch(url(x), opt); }
+        if (rep.getResponseCode() !== 200) { manques.push(x[0] + '-' + ('0' + x[1]).slice(-2) + ' (' + rep.getResponseCode() + ')'); return; }
+        let l = JSON.parse(rep.getContentText()); if (!Array.isArray(l)) l = l.consommations || l.data || [];
+        for (const j of l) jours.push({ d: String(j.date_releve || '').slice(0, 10), l: j.consommation && j.consommation.litre, m3: j.index && j.index.m3, fiab: j.fiabilite_index });
+      });
+    }
+    const texte = JSON.stringify({ status: 200, data: { jours: jours, manques: manques, debutAbonnement: fa.date_debut_abonnement, compteur: ab.numero_compteur } });
+    if (!manques.length && texte.length < 90000) cache.put(cle, texte, 21600);
     return ContentService.createTextOutput(texte).setMimeType(ContentService.MimeType.JSON);
   } catch (err) { return reponse({ erreur: 'veolia-donnees', detail: String(err.message || err) }); }
 }

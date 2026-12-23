@@ -126,7 +126,8 @@ export async function veoliaSync(db, force = false) {
     return false;
   }
   const ks = Object.keys(V.days).sort();
-  const startD = ks.length ? (() => { const [y, m, d] = ks[ks.length - 1].split('-').map(Number); return new Date(y, m - 1, d - 10); })() : new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364);
+  // Tant que l'historique n'est pas complet (V.complet), on redemande toute l'année écoulée.
+  const startD = ks.length && V.complet ? (() => { const [y, m, d] = ks[ks.length - 1].split('-').map(Number); return new Date(y, m - 1, d - 10); })() : new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364);
   let j;
   try { const r = await fetch(`${L.url}?type=eau&token=${encodeURIComponent(L.token)}&jeton=${encodeURIComponent(jeton)}&dateDebut=${ymd(startD)}&dateFin=${today}`); j = await r.json(); }
   catch (e) { V.error = "Le script Google n'a pas répondu. Nouvel essai demain."; V.lastTry = ''; return false; }
@@ -140,6 +141,10 @@ export async function veoliaSync(db, force = false) {
     if (x.m3 != null && !isNaN(Number(x.m3)) && (!V.index || x.d >= V.index.d)) V.index = { d: x.d, m3: Number(x.m3) };
   }
   V.error = ''; V.lastOk = today;
+  const manques = j.data.manques || [];
+  if (j.data.debutAbonnement) V.debutAbonnement = String(j.data.debutAbonnement).slice(0, 10);
+  V.complet = !manques.length;
+  if (manques.length) V.error = `Veolia n'a pas répondu pour ${manques.length} mois (${manques.join(', ')}) : nouvel essai à la prochaine récupération.`;
   if (!Object.keys(V.days).length) V.error = "Veolia n'a renvoyé aucune journée : vérifie que ton compteur est bien télérelevé dans ton espace client.";
   return added > 0;
 }
