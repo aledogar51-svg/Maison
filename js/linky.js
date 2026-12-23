@@ -76,32 +76,60 @@ export function parseCourbe(data) {
   return out;
 }
 
-/* ---------- Eau : Veolia (compteur télérelevé), par le même script Google ---------- */
+/* ---------- Eau : Veolia (compteur télérelevé) ----------
+   Le pare-feu de Veolia refuse les connexions venant des serveurs Google. C'est donc l'appli qui se connecte
+   à Veolia (comme le site eau.veolia.fr) : une seule fois avec l'e-mail et le mot de passe, qui ne sont jamais
+   enregistrés. Veolia renvoie alors une « clé de reconnexion » gardée sur CET appareil seulement (pas dans le
+   Drive). Chaque jour, l'appli s'en sert pour obtenir un jeton valable 1 h, que le script Google utilise pour
+   lire tes consommations. */
+const COGNITO = 'https://cognito-idp.eu-west-3.amazonaws.com/', CLIENT = '3kghade1fg54739kj8pkbova8j', RT = 'suivi-maison-veolia';
+async function cognito(flow, params) {
+  const r = await fetch(COGNITO, { method: 'POST', headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth' }, body: JSON.stringify({ ClientId: CLIENT, AuthFlow: flow, AuthParameters: params }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.message || 'HTTP ' + r.status), { type: String(j.__type || '').split('#').pop() });
+  return j;
+}
+export const veoliaConnecte = () => { try { return !!localStorage.getItem(RT); } catch (e) { return false; } };
+export const veoliaDeconnecter = () => { try { localStorage.removeItem(RT); } catch (e) {} };
+/* Connexion avec e-mail et mot de passe : renvoie un message d'erreur clair, ou '' si c'est bon. */
+export async function veoliaLogin(email, mdp) {
+  let j;
+  try { j = await cognito('USER_PASSWORD_AUTH', { USERNAME: email.trim(), PASSWORD: mdp }); }
+  catch (e) {
+    if (e.type === 'NotAuthorizedException' || e.type === 'UserNotFoundException') return "Veolia dit : e-mail ou mot de passe incorrect. Ce sont les identifiants du site eau.veolia.fr.";
+    if (e.type === 'PasswordResetRequiredException') return 'Veolia demande de changer ton mot de passe : fais-le sur eau.veolia.fr puis reviens ici.';
+    if (e.type === 'ForbiddenException') return 'Le pare-feu de Veolia a bloqué la connexion depuis ce réseau. Réessaie plus tard ou depuis un autre réseau (Wi-Fi / 4G).';
+    return `Connexion impossible (${e.type || 'réseau'} : ${e.message}).`;
+  }
+  if (!j.AuthenticationResult?.RefreshToken) return `Veolia demande une étape en plus (${j.ChallengeName || 'inconnue'}) : connecte-toi une fois sur eau.veolia.fr, puis réessaie.`;
+  try { localStorage.setItem(RT, j.AuthenticationResult.RefreshToken); } catch (e) { return "Ce navigateur refuse d'enregistrer la connexion."; }
+  return '';
+}
 const MSG_EAU = {
-  'veolia-identifiants': 'Ajoute VEOLIA_EMAIL et VEOLIA_MDP dans les propriétés du script Google (Paramètres du projet › Propriétés du script).',
-  'veolia-connexion': "Veolia a refusé la connexion : vérifie l'e-mail et le mot de passe dans les propriétés du script (ton compte doit être sur eau.veolia.fr).",
+  'veolia-jeton': "Le script Google n'est pas à jour : recopie la dernière version de outils/linky-script.gs et redéploie-le.",
   'appli': "Le script attend un autre token : dans le script Google, supprime la propriété EMPREINTE_APPLI puis réessaie.",
-  'type': "Le script Google n'est pas à jour : il faut y recopier la dernière version (outils/linky-script.gs) et le redéployer.",
-  'dates': 'Demande mal formée.', 'token': 'Token Conso API absent : règle d\'abord le Linky automatique.'
+  'type': "Le script Google n'est pas à jour : recopie la dernière version de outils/linky-script.gs et redéploie-le.",
+  'dates': 'Demande mal formée.', 'token': "Token Conso API absent : règle d'abord le Linky automatique."
 };
-/* Une demande par jour après 9 h. On redemande toujours les 10 derniers jours : Veolia complète parfois avec retard. */
+/* Une demande par jour après 9 h, seulement depuis un appareil connecté à Veolia.
+   On redemande toujours les 10 derniers jours : Veolia complète parfois avec retard. */
 export async function veoliaSync(db, force = false) {
-  const V = db.veolia, L = db.linky; if (!V?.on || !L?.url || !L?.token) return false;
+  const V = db.veolia, L = db.linky; if (!V?.on || !L?.url || !L?.token || !veoliaConnecte()) return false;
   const now = new Date(), today = ymd(now);
   if (!force && (V.lastTry === today || now.getHours() < 9)) return false;
   V.lastTry = today; V.days = V.days || {};
+  let jeton;
+  try { jeton = (await cognito('REFRESH_TOKEN_AUTH', { REFRESH_TOKEN: localStorage.getItem(RT) })).AuthenticationResult.AccessToken; }
+  catch (e) {
+    if (e.type === 'NotAuthorizedException') { veoliaDeconnecter(); V.error = 'La connexion à Veolia a expiré : reconnecte-toi dans Réglages › Eau automatique.'; }
+    else { V.error = `Veolia ne répond pas (${e.type || e.message}). Nouvel essai demain.`; V.lastTry = ''; }
+    return false;
+  }
   const ks = Object.keys(V.days).sort();
   const startD = ks.length ? (() => { const [y, m, d] = ks[ks.length - 1].split('-').map(Number); return new Date(y, m - 1, d - 10); })() : new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364);
   let j;
-  try { const r = await fetch(`${L.url}?type=eau&token=${encodeURIComponent(L.token)}&dateDebut=${ymd(startD)}&dateFin=${today}`); j = await r.json(); }
+  try { const r = await fetch(`${L.url}?type=eau&token=${encodeURIComponent(L.token)}&jeton=${encodeURIComponent(jeton)}&dateDebut=${ymd(startD)}&dateFin=${today}`); j = await r.json(); }
   catch (e) { V.error = "Le script Google n'a pas répondu. Nouvel essai demain."; V.lastTry = ''; return false; }
-  if (j.erreur === 'veolia-connexion' && j.raison) {
-    V.error = j.raison === 'NotAuthorizedException' ? `Veolia dit : e-mail ou mot de passe incorrect (${j.message || ''}). Vérifie VEOLIA_EMAIL et VEOLIA_MDP dans le script (sans espace avant ou après).`
-      : j.raison === 'UserNotFoundException' ? "Veolia ne trouve aucun compte eau.veolia.fr avec cet e-mail : ton compte est peut-être sur un autre site Veolia, ou l'e-mail est mal recopié."
-      : j.raison === 'PasswordResetRequiredException' ? 'Veolia demande de changer ton mot de passe : fais-le sur eau.veolia.fr puis mets à jour VEOLIA_MDP dans le script.'
-      : `Veolia a refusé la connexion (${j.raison}${j.message ? ' : ' + j.message : ''}).`;
-    return false;
-  }
   if (j.erreur) { V.error = MSG_EAU[j.erreur] || `Veolia n'a pas renvoyé tes consommations (${j.erreur}${j.detail ? ' : ' + j.detail : ''}).`; return false; }
   if (j.status !== 200 || !j.data) { V.error = `Erreur du script (${j.status}). Nouvel essai demain.`; return false; }
   let added = 0;

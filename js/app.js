@@ -4,7 +4,7 @@ import { tokenValid, store, loadLocal, save, signIn, openDrive, createDrive, pic
 import { seed } from './data.js';
 import { Editor } from './editor.js';
 import { ICONS } from './icons.js';
-import { linkySync, veoliaSync } from './linky.js';
+import { linkySync, veoliaSync, veoliaLogin, veoliaConnecte, veoliaDeconnecter } from './linky.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -527,12 +527,17 @@ function renderReglages() {
       <p class="muted small">${db.linky?.url ? `${Object.keys(db.linky.days || {}).length} jours récupérés${db.linky.lastOk ? ' · dernière récupération ' + relDay(parse(db.linky.lastOk)) : ''}` : ''}</p>
       ${db.linky?.error ? `<p class="err">${esc(db.linky.error)}</p>` : ''}
       <div class="row"><button type="submit">Enregistrer et récupérer</button>${db.linky?.url ? '<button type="button" id="lk-del">Retirer</button>' : ''}</div><p class="ok small" id="lk-ok"></p></form>
-    <div class="card" id="veo"><b>Eau automatique (Veolia)</b>
-      <p class="muted small">Ton compteur d'eau est télérelevé : le script Google peut aller chercher ta conso de chaque jour sur ton espace client eau.veolia.fr. Ton e-mail et ton mot de passe Veolia ne passent jamais par l'appli : tu les tapes toi-même dans le script Google (Paramètres du projet › Propriétés du script : <b>VEOLIA_EMAIL</b> et <b>VEOLIA_MDP</b>).</p>
+    <form class="card" id="veo" autocomplete="on"><b>Eau automatique (Veolia)</b>
+      <p class="muted small">Ton compteur d'eau est télérelevé : l'appli peut récupérer ta conso de chaque jour sur ton espace client eau.veolia.fr. Tu te connectes une seule fois sur un appareil : ton mot de passe n'est enregistré nulle part, seule une clé de reconnexion reste sur cet appareil (pas dans le Drive). Les autres appareils voient les journées récupérées.</p>
       ${db.linky?.url ? '' : '<p class="muted small">Il faut d\'abord régler le Linky automatique ci-dessus (même script Google).</p>'}
       ${db.veolia?.on ? `<p class="muted small">${Object.keys(db.veolia.days || {}).length} jours récupérés${db.veolia.lastOk ? ' · dernière récupération ' + relDay(parse(db.veolia.lastOk)) : ''}${db.veolia.index ? ` · index ${num(db.veolia.index.m3, 3)} m³ le ${fmtDay(parse(db.veolia.index.d))}` : ''}</p>` : ''}
       ${db.veolia?.error ? `<p class="err">${esc(db.veolia.error)}</p>` : ''}
-      <div class="row">${db.veolia?.on ? '<button type="button" id="veo-go">Récupérer maintenant</button><button type="button" id="veo-off">Désactiver</button>' : `<button type="button" id="veo-on" ${db.linky?.url ? '' : 'disabled'}>Activer</button>`}</div><p class="ok small" id="veo-ok"></p></div>
+      ${veoliaConnecte() ? `<p class="small"><b>✓ Cet appareil est connecté à Veolia.</b></p>
+        <div class="row"><button type="button" id="veo-go">Récupérer maintenant</button><button type="button" id="veo-off">Déconnecter</button></div>`
+      : `<label for="veo-e">E-mail du compte eau.veolia.fr</label><input id="veo-e" type="email" autocomplete="username" required>
+        <label for="veo-p">Mot de passe Veolia</label><input id="veo-p" type="password" autocomplete="current-password" required>
+        <p class="err" id="veo-err"></p><button type="submit" class="primary" ${db.linky?.url ? '' : 'disabled'}>Se connecter à Veolia</button>`}
+      <p class="ok small" id="veo-ok"></p></form>
     <form class="card" id="f-pre"><b>Ton prénom sur cet appareil</b><span class="muted small">Affiché quand tu valides une tâche (« Sorti par … »).</span>
       <label for="p-n">Prénom</label><input id="p-n" autocomplete="given-name" value="${esc(prenom())}"><button type="submit">Enregistrer</button><p class="ok small" id="p-ok"></p></form>
     <form class="card" id="f-tar"><b>Tarifs (pour estimer le coût)</b>
@@ -558,9 +563,15 @@ function renderReglages() {
   };
   const showErr = m => { let p = $('#f-lk .err'); if (!p) { p = document.createElement('p'); p.className = 'err'; $('#f-lk .row').before(p); } p.textContent = m; };
   const veoGo = async () => { $('#veo-ok').textContent = 'Récupération en cours…'; await veoliaSync(db, true); changed(); renderReglages(); if (!db.veolia.error) $('#veo-ok').textContent = `${Object.keys(db.veolia.days || {}).length} jours de consommation d'eau récupérés.`; };
-  $('#veo-on') && ($('#veo-on').onclick = () => { db.veolia = Object.assign(db.veolia || {}, { on: true, error: '' }); veoGo(); });
+  $('#veo') && ($('#veo').onsubmit = async e => {
+    e.preventDefault(); if (!$('#veo-e')) return;
+    $('#veo-err').textContent = ''; $('#veo-ok').textContent = 'Connexion à Veolia…';
+    const err = await veoliaLogin($('#veo-e').value, $('#veo-p').value);
+    if (err) { $('#veo-ok').textContent = ''; $('#veo-err').textContent = err; return; }
+    db.veolia = Object.assign(db.veolia || {}, { on: true, error: '' }); veoGo();
+  });
   $('#veo-go') && ($('#veo-go').onclick = veoGo);
-  $('#veo-off') && ($('#veo-off').onclick = () => { db.veolia.on = false; changed(); renderReglages(); });
+  $('#veo-off') && ($('#veo-off').onclick = () => { veoliaDeconnecter(); renderReglages(); });
   $('#lk-del') && ($('#lk-del').onclick = () => { delete db.linky; changed(); renderReglages(); });
   $('#f-pre').onsubmit = e => { e.preventDefault(); try { localStorage.setItem('suivi-maison-prenom', $('#p-n').value.trim()); } catch (x) {} $('#p-ok').textContent = 'Prénom enregistré.'; };
   $('#f-tar').onsubmit = e => { e.preventDefault(); db.tarifs.elec = $('#t-e').value; db.tarifs.eau = $('#t-w').value; db.tarifs.hc = $('#t-hc').value.trim(); changed(); $('#t-ok').textContent = 'Tarifs enregistrés.'; };

@@ -1,8 +1,9 @@
 /* Version de l'appli : on reste en v1 et on monte le deuxième chiffre à chaque mise à jour (1.1, 1.2, 1.3…).
    Penser à mettre le même numéro dans sw.js (VERSION). */
-export const VERSION = '1.8';
+export const VERSION = '1.9';
 export const DATE = '21/12/2026';
 export const NOTES = [
+  'Eau : connexion à Veolia directement depuis l\'appli (le pare-feu de Veolia bloquait le script Google)',
   'Eau : la raison exacte est affichée quand Veolia refuse la connexion',
   'Eau automatique : ta conso de chaque jour récupérée chez Veolia (compteur télérelevé), avec le même écran que l\'électricité',
   'Consos eau en bleu, comme l\'électricité',

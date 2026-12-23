@@ -8,12 +8,11 @@
  * Mise en place : Déployer › Nouveau déploiement › Application Web
  * (Exécuter en tant que : Moi · Qui peut accéder : Tout le monde), puis coller l'adresse /exec dans l'appli.
  *
- * Eau (Veolia, compteur télérelevé) : le script se connecte à ton espace client eau.veolia.fr.
- * Ton e-mail et ton mot de passe Veolia ne sont PAS dans ce code : tu les tapes toi-même dans
- * Paramètres du projet (roue crantée) › Propriétés du script : VEOLIA_EMAIL et VEOLIA_MDP.
- * Seule ton appli peut demander l'eau : la première demande enregistre l'empreinte de ton token
- * (propriété EMPREINTE_APPLI) et les suivantes doivent présenter le même. Si tu changes de token,
- * supprime cette propriété.
+ * Eau (Veolia, compteur télérelevé) : le pare-feu de Veolia refuse les connexions venant des serveurs
+ * Google. C'est donc l'appli (ton téléphone) qui se connecte à Veolia et envoie ici un jeton d'accès
+ * valable 1 heure ; le script s'en sert pour lire tes consommations. Ni ton e-mail ni ton mot de passe
+ * Veolia ne passent par ce script. Seule ton appli peut demander l'eau : la première demande enregistre
+ * l'empreinte de ton token Conso API (propriété EMPREINTE_APPLI) ; si tu changes de token, supprime-la.
  */
 const API = 'https://conso.boris.sh/api/';
 /* type=jour : total de chaque journée · type=courbe : consommation par demi-heure (journée type). */
@@ -46,32 +45,20 @@ function doGet(e) {
 }
 
 /* ---------- Eau : Veolia ---------- */
-const VEOLIA = { login: 'https://cognito-idp.eu-west-3.amazonaws.com/', client: '3kghade1fg54739kj8pkbova8j', api: 'https://prd-ael-sirius-backend.istefr.fr' };
+const VEOLIA = { api: 'https://prd-ael-sirius-backend.istefr.fr' };
 
 function eau(p, token) {
+  if (!p.jeton) return reponse({ erreur: 'veolia-jeton' });
   const props = PropertiesService.getScriptProperties();
-  const email = props.getProperty('VEOLIA_EMAIL'), mdp = props.getProperty('VEOLIA_MDP');
-  if (!email || !mdp) return reponse({ erreur: 'veolia-identifiants' });
   const emp = empreinte(token), connue = props.getProperty('EMPREINTE_APPLI');
   if (!connue) props.setProperty('EMPREINTE_APPLI', emp); else if (connue !== emp) return reponse({ erreur: 'appli' });
 
   const cache = CacheService.getScriptCache(), cle = empreinte('eau' + p.dateDebut + p.dateFin), deja = cache.get(cle);
   if (deja) return ContentService.createTextOutput(deja).setMimeType(ContentService.MimeType.JSON);
 
-  // 1. Connexion à l'espace client (même méthode que le site eau.veolia.fr).
-  const r = UrlFetchApp.fetch(VEOLIA.login, {
-    method: 'post', contentType: 'application/x-amz-json-1.1', muteHttpExceptions: true,
-    headers: { 'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth' },
-    payload: JSON.stringify({ ClientId: VEOLIA.client, AuthFlow: 'USER_PASSWORD_AUTH', AuthParameters: { USERNAME: email, PASSWORD: mdp } })
-  });
-  if (r.getResponseCode() !== 200) {
-    let info = {}; try { info = JSON.parse(r.getContentText()); } catch (err) {}
-    // Raison donnée par Veolia (jamais l'e-mail ni le mot de passe).
-    return reponse({ erreur: 'veolia-connexion', status: r.getResponseCode(), raison: String(info.__type || '').split('#').pop(), message: String(info.message || '').slice(0, 200) });
-  }
-  const jeton = JSON.parse(r.getContentText()).AuthenticationResult.AccessToken;
+  const jeton = p.jeton;
   const opt = { headers: { Authorization: 'Bearer ' + jeton, Accept: 'application/json' }, muteHttpExceptions: true };
-  const lire = chemin => { const x = UrlFetchApp.fetch(VEOLIA.api + chemin, opt); if (x.getResponseCode() !== 200) throw new Error(chemin.split('?')[0] + ' : ' + x.getResponseCode()); return JSON.parse(x.getContentText()); };
+  const lire = chemin => { const x = UrlFetchApp.fetch(VEOLIA.api + chemin, opt); if (x.getResponseCode() !== 200) throw new Error(chemin.split('?')[0] + ' : ' + x.getResponseCode() + ' ' + x.getContentText().slice(0, 120)); return JSON.parse(x.getContentText()); };
 
   try {
     // 2. Ton abonnement et ton compteur.
