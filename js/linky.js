@@ -131,6 +131,7 @@ export async function veoliaSync(db, force = false) {
   let j;
   try { const r = await fetch(`${L.url}?type=eau&token=${encodeURIComponent(L.token)}&jeton=${encodeURIComponent(jeton)}&dateDebut=${ymd(startD)}&dateFin=${today}`); j = await r.json(); }
   catch (e) { V.error = "Le script Google n'a pas répondu. Nouvel essai demain."; V.lastTry = ''; return false; }
+  if (j.erreur === 'veolia-donnees' && / : 40[13]\b/.test(j.detail || '')) { V.error = "Veolia a bloqué la demande cette fois-ci : leurs serveurs limitent les accès venant de Google quand il y en a trop. Nouvel essai automatique demain, tes journées déjà récupérées sont gardées."; return false; }
   if (j.erreur) { V.error = MSG_EAU[j.erreur] || `Veolia n'a pas renvoyé tes consommations (${j.erreur}${j.detail ? ' : ' + j.detail : ''}).`; return false; }
   if (j.status !== 200 || !j.data) { V.error = `Erreur du script (${j.status}). Nouvel essai demain.`; return false; }
   let added = 0;
