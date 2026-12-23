@@ -95,6 +95,13 @@ export async function veoliaSync(db, force = false) {
   let j;
   try { const r = await fetch(`${L.url}?type=eau&token=${encodeURIComponent(L.token)}&dateDebut=${ymd(startD)}&dateFin=${today}`); j = await r.json(); }
   catch (e) { V.error = "Le script Google n'a pas répondu. Nouvel essai demain."; V.lastTry = ''; return false; }
+  if (j.erreur === 'veolia-connexion' && j.raison) {
+    V.error = j.raison === 'NotAuthorizedException' ? `Veolia dit : e-mail ou mot de passe incorrect (${j.message || ''}). Vérifie VEOLIA_EMAIL et VEOLIA_MDP dans le script (sans espace avant ou après).`
+      : j.raison === 'UserNotFoundException' ? "Veolia ne trouve aucun compte eau.veolia.fr avec cet e-mail : ton compte est peut-être sur un autre site Veolia, ou l'e-mail est mal recopié."
+      : j.raison === 'PasswordResetRequiredException' ? 'Veolia demande de changer ton mot de passe : fais-le sur eau.veolia.fr puis mets à jour VEOLIA_MDP dans le script.'
+      : `Veolia a refusé la connexion (${j.raison}${j.message ? ' : ' + j.message : ''}).`;
+    return false;
+  }
   if (j.erreur) { V.error = MSG_EAU[j.erreur] || `Veolia n'a pas renvoyé tes consommations (${j.erreur}${j.detail ? ' : ' + j.detail : ''}).`; return false; }
   if (j.status !== 200 || !j.data) { V.error = `Erreur du script (${j.status}). Nouvel essai demain.`; return false; }
   let added = 0;

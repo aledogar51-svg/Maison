@@ -64,7 +64,11 @@ function eau(p, token) {
     headers: { 'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth' },
     payload: JSON.stringify({ ClientId: VEOLIA.client, AuthFlow: 'USER_PASSWORD_AUTH', AuthParameters: { USERNAME: email, PASSWORD: mdp } })
   });
-  if (r.getResponseCode() !== 200) return reponse({ erreur: 'veolia-connexion', status: r.getResponseCode() });
+  if (r.getResponseCode() !== 200) {
+    let info = {}; try { info = JSON.parse(r.getContentText()); } catch (err) {}
+    // Raison donnée par Veolia (jamais l'e-mail ni le mot de passe).
+    return reponse({ erreur: 'veolia-connexion', status: r.getResponseCode(), raison: String(info.__type || '').split('#').pop(), message: String(info.message || '').slice(0, 200) });
+  }
   const jeton = JSON.parse(r.getContentText()).AuthenticationResult.AccessToken;
   const opt = { headers: { Authorization: 'Bearer ' + jeton, Accept: 'application/json' }, muteHttpExceptions: true };
   const lire = chemin => { const x = UrlFetchApp.fetch(VEOLIA.api + chemin, opt); if (x.getResponseCode() !== 200) throw new Error(chemin.split('?')[0] + ' : ' + x.getResponseCode()); return JSON.parse(x.getContentText()); };

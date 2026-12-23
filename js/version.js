@@ -1,8 +1,9 @@
 /* Version de l'appli : on reste en v1 et on monte le deuxième chiffre à chaque mise à jour (1.1, 1.2, 1.3…).
    Penser à mettre le même numéro dans sw.js (VERSION). */
-export const VERSION = '1.7';
+export const VERSION = '1.8';
 export const DATE = '21/12/2026';
 export const NOTES = [
+  'Eau : la raison exacte est affichée quand Veolia refuse la connexion',
   'Eau automatique : ta conso de chaque jour récupérée chez Veolia (compteur télérelevé), avec le même écran que l\'électricité',
   'Consos eau en bleu, comme l\'électricité',
   'Consos électricité : ce que t\'a coûté hier, les 14 derniers jours comparés à ton habitude, ta journée type heure par heure (veille, pic du soir, heures creuses), tout en bleu',
