@@ -53,7 +53,7 @@ function eau(p, token) {
   const emp = empreinte(token), connue = props.getProperty('EMPREINTE_APPLI');
   if (!connue) props.setProperty('EMPREINTE_APPLI', emp); else if (connue !== emp) return reponse({ erreur: 'appli' });
 
-  const cache = CacheService.getScriptCache(), cle = empreinte('eau' + p.dateDebut + p.dateFin), deja = cache.get(cle);
+  const cache = CacheService.getScriptCache(), cle = empreinte('eau2' + p.dateDebut + p.dateFin), deja = cache.get(cle);
   if (deja) return ContentService.createTextOutput(deja).setMimeType(ContentService.MimeType.JSON);
 
   const jeton = p.jeton;
