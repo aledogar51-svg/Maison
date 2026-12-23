@@ -140,6 +140,9 @@ export async function veoliaSync(db, force = false) {
     if (x.l != null && !isNaN(l) && l >= 0 && x.d < today) { if (V.days[x.d] == null) added++; V.days[x.d] = l; }
     if (x.m3 != null && !isNaN(Number(x.m3)) && (!V.index || x.d >= V.index.d)) V.index = { d: x.d, m3: Number(x.m3) };
   }
+  // Petit bilan de ce que Veolia a envoyé, pour comprendre un historique court.
+  const recus = (j.data.jours || []).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.d)).sort((a, b) => a.d.localeCompare(b.d));
+  V.diag = { recus: recus.length, avecLitres: recus.filter(x => x.l != null).length, premier: recus[0]?.d || '', dernier: recus[recus.length - 1]?.d || '', demande: ymd(startD), fiab: [...new Set(recus.map(x => x.fiab).filter(Boolean))].join(', ') };
   V.error = ''; V.lastOk = today;
   const manques = j.data.manques || [];
   if (j.data.debutAbonnement) V.debutAbonnement = String(j.data.debutAbonnement).slice(0, 10);
