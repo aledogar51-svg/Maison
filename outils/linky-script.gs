@@ -122,13 +122,25 @@ function tuya(chemin) {
   }
 }
 
-/* Mesures actuelles de la station, dans les bonnes unités. */
+/* Mesures actuelles de la station, dans les bonnes unités.
+   On lit l'état standard, puis les propriétés brutes (« shadow ») pour ce qui n'y est pas (lumière, direction du vent…). */
 function lireStation() {
-  const v = {}; tuya('/v1.0/devices/' + TUYA.station + '/status').forEach(x => { v[x.code] = x.value; });
-  const d = (k, e) => (v[k] == null || v[k] === '') ? null : Math.round(v[k] / Math.pow(10, e) * 10) / 10;
-  return { t: Date.now(), tin: d('temp_current', 1), hin: d('humidity_value', 0), tout: d('temp_current_external', 1), hout: d('humidity_outdoor', 0),
-    p: d('atmospheric_pressture', 0), vent: d('windspeed_avg', 1), rafale: d('windspeed_gust', 1), pluie1h: d('rain_1h', 1), pluie24: d('rain_24h', 1),
-    ressenti: d('feellike_temp', 1), rosee: d('dew_point_temp', 1), uv: d('uv_index', 0), pile: d('battery_percentage', 0) };
+  const v = {};
+  tuya('/v1.0/devices/' + TUYA.station + '/status').forEach(x => { v[x.code] = x.value; });
+  try { (tuya('/v2.0/cloud/thing/' + TUYA.station + '/shadow/properties').properties || []).forEach(x => { if (!(x.code in v)) v[x.code] = x.value; }); } catch (err) {}
+  const n = (k, e) => (typeof v[k] !== 'number' || v[k] <= -600) ? null : Math.round(v[k] / Math.pow(10, e) * 10) / 10;
+  const temp = k => { const t = n(k, 1); return t == null ? null : v.temp_unit_convert === 'f' ? Math.round((t - 32) / 1.8 * 10) / 10 : t; };
+  const vitesse = k => { const x = n(k, 1); if (x == null) return null; const f = { mps: 3.6, mph: 1.609 }[v.windspeed_unit_convert] || 1; return Math.round(x * f * 10) / 10; };
+  const pluie = k => { const x = n(k, 1); return x == null ? null : v.rain_unit_convert === 'inch' ? Math.round(x * 25.4 * 10) / 10 : x; };
+  /* Lumière et direction du vent : noms variables selon les stations. */
+  const cle = re => Object.keys(v).find(k => re.test(k) && typeof v[k] === 'number' && !/unit/.test(k));
+  const kl = cle(/bright|lux|illum|light/), kd = cle(/direct/);
+  const autres = {}; Object.keys(v).forEach(k => { if (!/unit_convert|_[123]$/.test(k)) autres[k] = typeof v[k] === 'string' ? v[k].slice(0, 24) : v[k]; });
+  return { t: Date.now(), tin: temp('temp_current'), hin: n('humidity_value', 0), tout: temp('temp_current_external'), hout: n('humidity_outdoor', 0),
+    ressenti: temp('feellike_temp'), rosee: temp('dew_point_temp'), p: n('atmospheric_pressture', 0),
+    vent: vitesse('windspeed_avg'), rafale: vitesse('windspeed_gust'), dir: kd ? v[kd] : null,
+    pluie1h: pluie('rain_1h'), pluie24: pluie('rain_24h'), pluieRate: pluie('rain_rate'), uv: n('uv_index', 0),
+    lum: kl ? v[kl] : null, lumUnite: v.bright_unit_convert || '', pile: n('battery_percentage', 0), brut: autres };
 }
 
 /* Relevé automatique (toutes les 30 min) : une ligne compacte par relevé, une propriété par jour. */
@@ -136,9 +148,9 @@ function releveMeteo() {
   const r = lireStation(), P = PropertiesService.getScriptProperties(), maintenant = new Date();
   const jour = Utilities.formatDate(maintenant, TUYA.fuseau, 'yyyy-MM-dd'), hm = Utilities.formatDate(maintenant, TUYA.fuseau, 'HH:mm');
   const cle = 'meteo-' + jour, liste = JSON.parse(P.getProperty(cle) || '[]');
-  liste.push([hm, r.tin, r.hin, r.tout, r.hout, r.p, r.vent, r.rafale, r.pluie24]);
+  liste.push([hm, r.tin, r.hin, r.tout, r.hout, r.p, r.vent, r.rafale, r.pluie24, r.uv, r.lum, r.ressenti, r.rosee, r.pluie1h, r.dir]);
   P.setProperty(cle, JSON.stringify(liste));
-  P.setProperty('meteo-dernier', JSON.stringify(r));
+  delete r.brut; P.setProperty('meteo-dernier', JSON.stringify(r));
   const limite = 'meteo-' + Utilities.formatDate(new Date(maintenant.getTime() - TUYA.jours * 864e5), TUYA.fuseau, 'yyyy-MM-dd');
   P.getKeys().filter(k => /^meteo-\d{4}-\d{2}-\d{2}$/.test(k) && k < limite).forEach(k => P.deleteProperty(k));
 }

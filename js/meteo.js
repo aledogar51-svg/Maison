@@ -5,7 +5,7 @@
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const LS = 'suivi-maison-meteo';
-export const COL = { hm: 0, tin: 1, hin: 2, tout: 3, hout: 4, p: 5, vent: 6, rafale: 7, pluie24: 8 };
+export const COL = { hm: 0, tin: 1, hin: 2, tout: 3, hout: 4, p: 5, vent: 6, rafale: 7, pluie24: 8, uv: 9, lum: 10, ressenti: 11, rosee: 12, pluie1h: 13, dir: 14 };
 
 export function meteoLocal() { try { return JSON.parse(localStorage.getItem(LS) || 'null') || {}; } catch (e) { return {}; } }
 function garder(x) { try { localStorage.setItem(LS, JSON.stringify(x)); } catch (e) {} }
@@ -39,7 +39,9 @@ function resume(rows) {
   return {
     tinMin: min(col(rows, COL.tin)), tinMax: max(col(rows, COL.tin)), toutMin: min(col(rows, COL.tout)), toutMax: max(col(rows, COL.tout)),
     toutMoy: moy(col(rows, COL.tout)), hinMoy: moy(col(rows, COL.hin)), houtMoy: moy(col(rows, COL.hout)),
-    pluie: pl.length ? pl[pl.length - 1][COL.pluie24] : null, rafaleMax: max(col(rows, COL.rafale)), n: rows.length
+    pluie: pl.length ? Math.max(...pl.filter(r => r[0] >= '23:00').map(r => r[COL.pluie24]), pl[pl.length - 1][COL.pluie24]) : null,
+    ventMoy: moy(col(rows, COL.vent)), rafaleMax: max(col(rows, COL.rafale)), pMoy: moy(col(rows, COL.p)),
+    uvMax: max(col(rows, COL.uv)), lumMax: max(col(rows, COL.lum)), n: rows.length
   };
 }
 

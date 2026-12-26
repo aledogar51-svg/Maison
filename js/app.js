@@ -327,6 +327,7 @@ function minNuit(loc) {
 function meteoAlertes(a, loc, accueil) {
   const out = [], mn = minNuit(loc), age = a?.t ? (Date.now() - a.t) / 36e5 : 0;
   if (a && (a.tout != null && a.tout <= 0.5 || mn != null && mn <= 0)) out.push(`<div class="m-alert"><span class="ic">❄️</span><div><b>${a.tout != null && a.tout <= 0.5 ? 'Il gèle dehors' : `Gel cette nuit (${deg(mn)} °C)`}</b><span class="muted small">Pense au robinet extérieur.</span> <button type="button" class="link-btn" data-goto="eau|extérieur">Voir dans le schéma d'eau →</button></div></div>`);
+  if (a && !(a.tout != null && a.tout <= 0.5 || mn != null && mn <= 0) && a.tout != null && a.rosee != null && a.tout <= 3 && a.tout - a.rosee <= 2) out.push(`<div class="m-alert info"><span class="ic">🌫</span><div><b>Givre possible</b><span class="muted small">Température et point de rosée proches de 0 °C.</span></div></div>`);
   if (accueil && a?.hin != null && a.hin > 65) out.push(`<div class="m-alert info"><span class="ic">🪟</span><div><b>Humidité à ${num(a.hin)} % dedans : pense à aérer 10 minutes</b></div></div>`);
   if (a?.pile != null && a.pile < 20) out.push(`<div class="m-alert info"><span class="ic">🔋</span><div><b>Piles de la station faibles (${num(a.pile)} %)</b></div></div>`);
   if (age > 2) out.push(`<div class="m-alert info"><span class="ic">📡</span><div><b>La station n'a rien envoyé depuis ${age < 48 ? Math.round(age) + ' h' : Math.round(age / 24) + ' jours'}</b><span class="muted small">Vérifie son Wi-Fi et ses piles.</span></div></div>`);
@@ -364,33 +365,137 @@ function nuitSVG(rows, w) {
   for (let m = Math.ceil(t0 / 240) * 240; m <= t1; m += 240) s += `<text x="${x(m)}" y="${h - 4}" text-anchor="middle" class="ax">${(m / 60) % 24}h</text>`;
   return s + '</svg>';
 }
-function renderMeteoTab() {
-  const loc = meteoLocal(), a = loc.actuel, H = loc.heures || {}, t = ymd(today()), hier = ymd(addDays(today(), -1));
-  const rows = [...(H[hier] || []).filter(r => r[0] >= '20:00').map(r => ({ x: hmMin(r[0]), v: r[COL.tin] })), ...(H[t] || []).map(r => ({ x: 1440 + hmMin(r[0]), v: r[COL.tin] }))];
-  const n = nuit(H[hier], H[t]) || db.meteo?.jours?.[t]?.nuit;
-  const mois = t.slice(0, 7), nuits = Object.entries(db.meteo?.jours || {}).filter(([k, v]) => k.startsWith(mois) && v.nuit).map(([, v]) => v.nuit.perte);
-  const moyN = nuits.length ? nuits.reduce((s, x) => s + x, 0) / nuits.length : null;
-  const hum = a?.hin, conseil = hum == null ? '' : hum > 65 ? '<div class="m-alert info"><span class="ic">🪟</span><div><b>Pense à aérer 10 minutes</b><span class="muted small">Au-dessus de 65 %, risque de condensation et de moisissures.</span></div></div>'
-    : hum < 35 ? '<div class="m-alert info"><span class="ic">💧</span><div><b>Air trop sec</b><span class="muted small">Sous 35 %, gorge et yeux secs : un bol d\'eau sur le radiateur ou un humidificateur aide.</span></div></div>'
-    : '<p class="muted small">Bon niveau d\'humidité.</p>';
-  view.innerHTML = `<h1>Météo</h1>
-    ${!a ? `<div class="card"><b>Station météo</b><p class="muted">${esc(loc.error || (db.linky?.url ? 'Récupération des mesures…' : 'Règle d\'abord le Linky automatique dans Réglages : la station passe par le même script Google.'))}</p></div>` : `
-    <div class="grid"><section class="col">
-      <div class="card hero"><div class="m-two"><div><span class="m-lbl">Dehors</span><span class="m-t">${deg(a.tout)}<small> °C</small></span></div><div><span class="m-lbl">Dedans</span><span class="m-t">${deg(a.tin)}<small> °C</small></span></div></div>${meteoAlertes(a, loc, false)}</div>
-      <div class="card"><div class="ch"><b>La nuit dernière</b><span class="muted small">température dedans</span></div><div id="m-nuit"></div>
-        ${n ? `<p>La maison a perdu <b>${num(n.perte, 1)} °C</b> entre 22 h et le matin${n.dehors != null ? `, avec ${deg(n.dehors)} °C dehors` : ''}.</p>` : '<p class="muted small">Le calcul de la nuit apparaîtra demain matin (il faut un relevé vers 22 h puis au petit matin).</p>'}
-        <span class="muted small">${moyN != null ? `Moyenne de ${MOIS[today().getMonth()]} : ${num(moyN, 1)} °C sur ${nuits.length} nuit${nuits.length > 1 ? 's' : ''}. ` : ''}Plus ce chiffre baisse au fil des travaux, mieux la maison est isolée.</span></div>
-    </section><section class="col">
-      <div class="card"><div class="ch"><b>Humidité dedans</b><b>${hum != null ? num(hum) + ' %' : '—'}</b></div>
-        <div class="gauge"><b style="left:${Math.max(0, Math.min(100, hum ?? 50))}%"></b></div><div class="scale"><span>trop sec</span><span>idéal 40–60 %</span><span>trop humide</span></div>${conseil}</div>
-    </section></div>`}`;
-  const draw = () => { const c = $('#m-nuit'); if (c) c.innerHTML = nuitSVG(rows, Math.max(280, c.clientWidth)) || '<p class="muted small">Pas encore assez de relevés depuis hier soir.</p>'; };
-  draw(); onResize = draw; bindGoto();
-}
 const hmMin = hm => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 /* Lien vers un appareil dans les schémas (ex. robinet extérieur). */
 function bindGoto() {
   view.querySelectorAll('[data-goto]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); const [k, q] = b.dataset.goto.split('|'); netKind = k; netQuery = q; location.hash = '#reseaux'; if (location.hash === '#reseaux') route(); });
+}
+/* ---------- Onglet Météo : tuiles + courbe de la mesure choisie ---------- */
+let meteoFocus = 'temp', meteoPeriode = 'jour';
+const BLEU = 'var(--blue)', ROUGE = '#e6261f', BLEU_C = 'light-dark(#9db7f5,#3d5a9e)', JAUNE = '#f2a516';
+const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+const cardinal = d => d == null ? '' : POINTS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
+const uvNiveau = u => u == null ? '' : u < 3 ? 'faible' : u < 6 ? 'modéré' : u < 8 ? 'élevé' : u < 11 ? 'très élevé' : 'extrême';
+function boussole(d, size) {
+  const c = size / 2, r = c - 4, a = d * Math.PI / 180, k = r - 12;
+  const lab = [['N', 0], ['E', 90], ['S', 180], ['O', 270]].map(([l, g]) => `<text x="${c + Math.sin(g * Math.PI / 180) * (r - 8)}" y="${c - Math.cos(g * Math.PI / 180) * (r - 8) + 3.5}" text-anchor="middle" class="ax strong">${l}</text>`).join('');
+  /* La flèche montre d'où vient le vent (point) et où il va (trait). */
+  return `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" class="chart"><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="var(--line)" stroke-width="2"/>${lab}
+    <line x1="${c + Math.sin(a) * k}" y1="${c - Math.cos(a) * k}" x2="${c - Math.sin(a) * k}" y2="${c + Math.cos(a) * k}" stroke="var(--blue)" stroke-width="3" stroke-linecap="round"/><circle cx="${c + Math.sin(a) * k}" cy="${c - Math.cos(a) * k}" r="4" fill="var(--blue)"/></svg>`;
+}
+/* Relevés des dernières 24 h (fichier local), x en minutes depuis il y a 24 h. */
+function dernieres24h(loc) {
+  const H = loc.heures || {}, fin = Date.now(), out = [];
+  for (const [d, rows] of Object.entries(H)) for (const r of rows) {
+    const [y, m, j] = d.split('-').map(Number), t = new Date(y, m - 1, j, +r[0].slice(0, 2), +r[0].slice(3, 5)).getTime();
+    if (t > fin - 864e5 && t <= fin + 6e5) out.push({ x: (t - (fin - 864e5)) / 6e4, t, r });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+/* Graphique générique : lignes, barres et plages min-max. */
+function graphe(w, h, o) {
+  const B = h - (o.sansAxes ? 4 : 20), L = o.sansAxes ? 2 : 30, n = o.n, X = i => L + (n > 1 ? i * (w - L - 6) / (n - 1) : (w - L) / 2);
+  const vals = [...(o.lignes || []).flatMap(s => s.v), ...(o.barres ? o.barres.v : []), ...(o.plages || []).flatMap(p => [...p.lo, ...p.hi])].filter(v => v != null);
+  if (!vals.length) return '<p class="muted small">Pas encore de données pour cette période.</p>';
+  let lo = Math.min(...vals), hi = Math.max(...vals); if (o.zero) lo = Math.min(0, lo); const pad = (hi - lo) * 0.12 || 1; if (!o.zero) lo -= pad; hi += pad;
+  const Y = v => 6 + (hi - v) / (hi - lo) * (B - 6), pas = (hi - lo) / 3;
+  let s = `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img">`;
+  if (!o.sansAxes) for (let k = 0; k <= 3; k++) { const v = lo + pas * k; s += `<line x1="${L}" x2="${w}" y1="${Y(v)}" y2="${Y(v)}" class="grid-l"/><text x="0" y="${Y(v) + 4}" class="ax">${num(v, hi - lo < 6 ? 1 : 0)}</text>`; }
+  const bw = Math.max(3, Math.min(14, (w - L) / n * 0.6));
+  if (o.barres) o.barres.v.forEach((v, i) => { if (v) s += `<rect x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${Y(lo) - Y(v)}" rx="2" style="fill:${o.barres.c}"/>`; });
+  (o.plages || []).forEach((p, j) => p.lo.forEach((a, i) => { const b = p.hi[i]; if (a != null && b != null) s += `<rect x="${X(i) - bw / 2 + (j ? bw / 2 + 1 : -bw / 2 - 1) / 2}" y="${Y(b)}" width="${bw / 1.6}" height="${Math.max(3, Y(a) - Y(b))}" rx="3" style="fill:${p.c}"/>`; }));
+  (o.lignes || []).forEach(l => { const pts = l.v.map((v, i) => v == null ? null : `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).filter(Boolean); if (pts.length > 1) s += `<polyline points="${pts.join(' ')}" style="fill:none;stroke:${l.c};stroke-width:2.2;stroke-linejoin:round"${l.pointille ? ' stroke-dasharray="4 3"' : ''}/>`; });
+  (o.etiquettes || []).forEach(([i, t]) => { s += `<text x="${X(i)}" y="${h - 4}" text-anchor="middle" class="ax">${t}</text>`; });
+  return s + '</svg>';
+}
+const METEO = {
+  temp: { t: '🌡 Températures', u: '°C', h: r => [{ v: r.map(x => x.r[COL.tout]), c: BLEU, n: 'dehors' }, { v: r.map(x => x.r[COL.tin]), c: ROUGE, n: 'dedans' }], j: J => ({ plages: [{ lo: J.map(x => x?.toutMin), hi: J.map(x => x?.toutMax), c: BLEU, n: 'dehors' }, { lo: J.map(x => x?.tinMin), hi: J.map(x => x?.tinMax), c: ROUGE, n: 'dedans' }] }) },
+  ressenti: { t: '🤒 Ressenti et rosée', u: '°C', h: r => [{ v: r.map(x => x.r[COL.tout]), c: BLEU, n: 'température' }, { v: r.map(x => x.r[COL.ressenti]), c: JAUNE, n: 'ressenti' }, { v: r.map(x => x.r[COL.rosee]), c: BLEU_C, n: 'point de rosée', pointille: true }], j: J => ({ plages: [{ lo: J.map(x => x?.toutMin), hi: J.map(x => x?.toutMax), c: BLEU, n: 'dehors' }] }) },
+  hum: { t: '💧 Humidité', u: '%', h: r => [{ v: r.map(x => x.r[COL.hout]), c: BLEU, n: 'dehors' }, { v: r.map(x => x.r[COL.hin]), c: ROUGE, n: 'dedans' }], j: J => ({ lignes: [{ v: J.map(x => x?.houtMoy), c: BLEU, n: 'dehors (moyenne)' }, { v: J.map(x => x?.hinMoy), c: ROUGE, n: 'dedans (moyenne)' }] }) },
+  pluie: { t: '🌧 Pluie', u: 'mm', zero: true, barres: true, h: r => ({ v: pluieParReleve(r), c: BLEU_C, n: 'mm par demi-heure' }), j: J => ({ barres: { v: J.map(x => x?.pluie), c: BLEU_C, n: 'mm par jour' } }) },
+  vent: { t: '💨 Vent', u: 'km/h', zero: true, h: r => [{ v: r.map(x => x.r[COL.vent]), c: BLEU, n: 'moyen' }, { v: r.map(x => x.r[COL.rafale]), c: BLEU_C, n: 'rafales' }], j: J => ({ barres: { v: J.map(x => x?.rafaleMax), c: BLEU_C, n: 'rafale max' }, lignes: [{ v: J.map(x => x?.ventMoy), c: BLEU, n: 'vent moyen' }] }) },
+  pression: { t: '📈 Pression', u: 'hPa', h: r => [{ v: r.map(x => x.r[COL.p]), c: BLEU, n: 'pression' }], j: J => ({ lignes: [{ v: J.map(x => x?.pMoy), c: BLEU, n: 'moyenne du jour' }] }) },
+  uv: { t: '☀️ UV', u: '', zero: true, h: r => [{ v: r.map(x => x.r[COL.uv]), c: JAUNE, n: 'indice UV' }], j: J => ({ barres: { v: J.map(x => x?.uvMax), c: JAUNE, n: 'UV max' } }) },
+  lum: { t: '🔆 Lumière', u: '', zero: true, h: r => [{ v: r.map(x => x.r[COL.lum]), c: JAUNE, n: 'lumière' }], j: J => ({ barres: { v: J.map(x => x?.lumMax), c: JAUNE, n: 'max du jour' } }) }
+};
+/* Pluie par relevé : la valeur « 1 h » si la station la donne, sinon la hausse du cumul 24 h. */
+function pluieParReleve(r) {
+  return r.map((x, i) => { const h1 = x.r[COL.pluie1h]; if (h1 != null) return h1 / 2; const a = x.r[COL.pluie24], b = r[i - 1]?.r[COL.pluie24]; return a != null && b != null && a > b ? Math.round((a - b) * 10) / 10 : 0; });
+}
+function detailMeteo(loc, w) {
+  const M = METEO[meteoFocus] || METEO.temp;
+  let o, legende;
+  if (meteoPeriode === 'jour') {
+    const r = dernieres24h(loc); if (r.length < 2) return '<p class="muted small">La courbe se remplit au fil des relevés (toutes les 30 minutes).</p>';
+    const d = M.h(r); o = Array.isArray(d) ? { lignes: d } : { barres: d };
+    o.n = r.length; o.etiquettes = [];
+    let last = -1; r.forEach((x, i) => { const hh = new Date(x.t).getHours(); if (hh % 6 === 0 && hh !== last && new Date(x.t).getMinutes() < 30) { o.etiquettes.push([i, hh + 'h']); last = hh; } });
+    legende = Array.isArray(d) ? d : [d];
+  } else {
+    const nb = meteoPeriode === 'semaine' ? 7 : 30, jours = Array.from({ length: nb }, (_, i) => addDays(today(), i - nb));
+    const J = jours.map(d => db.meteo?.jours?.[ymd(d)]); o = M.j(J); o.n = nb;
+    o.etiquettes = jours.map((d, i) => [i, nb === 7 ? 'DLMMJVS'[d.getDay()] : d.getDate()]).filter((_, i) => nb === 7 || i % 5 === 0);
+    legende = [...(o.lignes || []), ...(o.plages || []), ...(o.barres ? [o.barres] : [])];
+  }
+  o.zero = M.zero;
+  return graphe(w, 160, o) + `<div class="legend small">${legende.map(l => `<span><i style="background:${l.c}"></i>${l.n}</span>`).join('')}${M.u ? `<span class="muted">${M.u}</span>` : ''}</div>`;
+}
+function tuilesMeteo(a, loc) {
+  const r = dernieres24h(loc), il3h = r.filter(x => x.t <= Date.now() - 3 * 36e5 + 15 * 6e4 && x.r[COL.p] != null).pop();
+  const dp = a.p != null && il3h ? a.p - il3h.r[COL.p] : null;
+  const tendance = dp == null ? '' : dp >= 1.5 ? `↗ +${num(dp, 1)} hPa en 3 h · beau temps qui s'installe` : dp <= -4 ? `↘ ${num(dp, 1)} hPa en 3 h · pluie ou vent probables` : dp <= -1.5 ? `↘ ${num(dp, 1)} hPa en 3 h · temps qui se dégrade` : 'stable sur 3 h';
+  const pluies = pluieParReleve(r), iPl = pluies.map((v, i) => v > 0 ? i : -1).filter(i => i >= 0).pop();
+  const derniere = iPl != null ? Math.round((Date.now() - r[iPl].t) / 36e5) : null;
+  const hin = a.hin, humChip = hin == null ? '' : hin > 65 ? '<span class="chip r">dedans : trop humide</span>' : hin < 35 ? '<span class="chip w">dedans : trop sec</span>' : hin >= 40 && hin <= 60 ? '<span class="chip g">dedans : idéal</span>' : '<span class="chip">dedans : correct</span>';
+  const ecart = a.tout != null && a.rosee != null ? a.tout - a.rosee : null;
+  const uvMax = max0(r.map(x => x.r[COL.uv]));
+  const tile = (k, html) => METEO[k] ? `<button type="button" class="m-tile${meteoFocus === k ? ' on' : ''}" data-mf="${k}">${html}</button>` : '';
+  return `<div class="m-tiles">
+    ${tile('hum', `<span class="m-lbl">💧 Humidité</span><span class="m-v">${a.hout != null ? num(a.hout) : '—'}<small> % dehors</small></span><span class="m-v s">${hin != null ? num(hin) : '—'}<small> % dedans</small></span>${humChip}`)}
+    ${tile('vent', `<span class="m-lbl">💨 Vent</span><span class="m-row">${a.dir != null ? boussole(a.dir, 56) : ''}<span><span class="m-v">${a.vent != null ? num(a.vent) : '—'}<small> km/h</small></span><span class="muted small">${a.rafale != null ? 'rafales ' + num(a.rafale) : ''}${a.dir != null ? `<br>du ${cardinal(a.dir)}` : ''}</span></span></span>`)}
+    ${tile('pluie', `<span class="m-lbl">🌧 Pluie</span><span class="m-v">${a.pluie24 != null ? num(a.pluie24, 1) : '—'}<small> mm</small></span><span class="muted small">sur 24 h${a.pluieRate ? ` · ${num(a.pluieRate, 1)} mm/h maintenant` : ''}</span>${derniere != null ? `<span class="chip">dernière pluie : ${derniere < 1 ? 'en cours' : 'il y a ' + derniere + ' h'}</span>` : ''}`)}
+    ${tile('pression', `<span class="m-lbl">📈 Pression</span><span class="m-v">${a.p != null ? num(a.p) : '—'}<small> hPa</small></span><span class="muted small">${tendance}</span>`)}
+    ${tile('uv', `<span class="m-lbl">☀️ UV</span><span class="m-v">${a.uv != null ? num(a.uv) : '—'}<small> ${uvNiveau(a.uv)}</small></span><span class="muted small">${uvMax != null ? `max sur 24 h : ${num(uvMax)}` : ''}</span><span class="m-bar"><i style="width:${Math.min(100, (a.uv || 0) / 11 * 100)}%"></i></span>`)}
+    ${a.lum != null ? tile('lum', `<span class="m-lbl">🔆 Lumière</span><span class="m-v">${num(a.lum, 1)}<small> ${esc(a.lumUnite === 'wm2' ? 'W/m²' : a.lumUnite || '')}</small></span><span class="muted small">${a.lum === 0 ? 'nuit' : ''}</span>`) : ''}
+    ${tile('ressenti', `<span class="m-lbl">🤒 Ressenti · rosée</span><span class="m-v">${a.ressenti != null ? deg(a.ressenti) : '—'}<small> °C ressenti</small></span><span class="muted small">point de rosée ${a.rosee != null ? deg(a.rosee) + ' °C' : '—'}${ecart != null && ecart <= 2 ? (a.tout <= 3 ? ' · givre possible' : ' · brouillard possible') : ''}</span>`)}
+    <div class="m-tile static"><span class="m-lbl">🔋 Station</span><span class="m-v">${a.pile != null ? num(a.pile) : '—'}<small> %</small></span><span class="muted small">piles du capteur extérieur</span></div>
+  </div>`;
+}
+const max0 = a => { const v = a.filter(x => x != null); return v.length ? Math.max(...v) : null; };
+function renderMeteoTab() {
+  const loc = meteoLocal(), a = loc.actuel, H = loc.heures || {}, t = ymd(today()), hier = ymd(addDays(today(), -1));
+  const r24 = dernieres24h(loc), touts = r24.filter(x => new Date(x.t) >= today()).map(x => x.r[COL.tout]).filter(v => v != null);
+  const n = nuit(H[hier], H[t]) || db.meteo?.jours?.[t]?.nuit;
+  const mois = t.slice(0, 7), nuits = Object.entries(db.meteo?.jours || {}).filter(([k, v]) => k.startsWith(mois) && v.nuit).map(([, v]) => v.nuit.perte);
+  const moyN = nuits.length ? nuits.reduce((s, x) => s + x, 0) / nuits.length : null;
+  const age = a?.t ? Math.round((Date.now() - a.t) / 6e4) : null;
+  view.innerHTML = `<h1>Météo</h1>
+    ${!a ? `<div class="card"><b>Station météo</b><p class="muted">${esc(loc.error || (db.linky?.url ? 'Récupération des mesures…' : 'Règle d\'abord le Linky automatique dans Réglages : la station passe par le même script Google.'))}</p></div>` : `
+    <p class="muted">Station du jardin · relevé ${age < 2 ? "à l'instant" : age < 60 ? `il y a ${age} min` : `il y a ${Math.round(age / 60)} h`}</p>
+    <div class="grid"><section class="col">
+      <button type="button" class="card hero m-hero${meteoFocus === 'temp' ? ' on' : ''}" data-mf="temp">
+        <span class="m-two"><span><span class="m-lbl">Dehors</span><span class="m-t big">${deg(a.tout)}<small> °C</small></span><span class="muted small">${a.ressenti != null ? `Ressenti ${deg(a.ressenti)} °C · ` : ''}${touts.length ? `min ${deg(Math.min(...touts))} / max ${deg(Math.max(...touts))}` : ''}</span></span>
+        <span style="text-align:right"><span class="m-lbl">Dedans</span><span class="m-t">${deg(a.tin)}<small> °C</small></span><span class="muted small">${n ? `min ${deg(n.matin)} cette nuit` : ''}</span></span></span>
+        <span id="m-spark" class="m-spark"></span></button>
+      ${meteoAlertes(a, loc, false)}
+      ${tuilesMeteo(a, loc)}
+    </section><section class="col">
+      <div class="card" id="m-detail-card"><div class="ch"><b>${METEO[meteoFocus].t}</b></div>
+        <div class="seg small-seg">${[['jour', '24 h'], ['semaine', '7 jours'], ['mois', 'Mois']].map(([k, l]) => `<button type="button" data-mp="${k}" class="${meteoPeriode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <div id="m-detail"></div></div>
+      <div class="card"><div class="ch"><b>La nuit dernière</b><span class="muted small">température dedans</span></div><div id="m-nuit"></div>
+        ${n ? `<p>La maison a perdu <b>${num(n.perte, 1)} °C</b> entre 22 h et le matin${n.dehors != null ? `, avec ${deg(n.dehors)} °C dehors` : ''}.</p>` : '<p class="muted small">Le calcul de la nuit apparaîtra demain matin (il faut un relevé vers 22 h puis au petit matin).</p>'}
+        <span class="muted small">${moyN != null ? `Moyenne de ${MOIS[today().getMonth()]} : ${num(moyN, 1)} °C sur ${nuits.length} nuit${nuits.length > 1 ? 's' : ''}. ` : ''}Plus ce chiffre baisse au fil des travaux, mieux la maison est isolée.</span></div>
+    </section></div>`}`;
+  const rowsNuit = [...(H[hier] || []).filter(x => x[0] >= '20:00').map(x => ({ x: hmMin(x[0]), v: x[COL.tin] })), ...(H[t] || []).map(x => ({ x: 1440 + hmMin(x[0]), v: x[COL.tin] }))];
+  const draw = () => {
+    const c = $('#m-nuit'); if (c) c.innerHTML = nuitSVG(rowsNuit, Math.max(280, c.clientWidth)) || '<p class="muted small">Pas encore assez de relevés depuis hier soir.</p>';
+    const d = $('#m-detail'); if (d) d.innerHTML = detailMeteo(loc, Math.max(280, d.clientWidth));
+    const sp = $('#m-spark'); if (sp) { const v = r24.map(x => x.r[COL.tout]); sp.innerHTML = v.filter(x => x != null).length > 1 ? graphe(Math.max(260, sp.clientWidth), 56, { n: v.length, lignes: [{ v, c: BLEU }], sansAxes: true }) : ''; }
+  };
+  draw(); onResize = draw; bindGoto();
+  view.querySelectorAll('[data-mf]').forEach(b => b.onclick = () => { meteoFocus = b.dataset.mf; renderMeteoTab(); if (innerWidth < 900) $('#m-detail-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  view.querySelectorAll('[data-mp]').forEach(b => b.onclick = () => { meteoPeriode = b.dataset.mp; renderMeteoTab(); });
 }
 let consoKind = 'elec', consoYear = today().getFullYear(), showAll = false, onResize = null;
 addEventListener('resize', () => onResize && onResize());

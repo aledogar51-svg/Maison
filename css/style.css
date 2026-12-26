@@ -128,3 +128,15 @@ details.card summary{cursor:pointer;min-height:32px;display:flex;align-items:cen
 .chart .m-line{fill:none;stroke:#e6261f;stroke-width:2.5;stroke-linejoin:round;opacity:.85}
 .gauge{height:12px;border-radius:9px;background:linear-gradient(90deg,#f2c46b 0 35%,#7fd3a8 35% 60%,#7fb2f5 60% 100%);position:relative;margin:12px 0 4px}.gauge b{position:absolute;top:-5px;width:4px;height:22px;margin-left:-2px;background:var(--ink);border-radius:2px}
 .scale{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:6px}
+
+.m-hero{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}.m-hero .m-two>span{display:flex;flex-direction:column}.m-t.big{font-size:46px}
+.m-tiles{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:12px}
+.m-tile{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;min-height:108px;cursor:pointer}
+.m-tile.on,.m-hero.on{outline:2px solid var(--blue);outline-offset:-1px}.m-tile.static{cursor:default}
+.m-v{font-size:26px;font-weight:800;line-height:1.1}.m-v.s{font-size:19px}.m-v small{font-size:13px;color:var(--muted);font-weight:600}.m-row{display:flex;align-items:center;gap:8px}
+.m-bar{display:block;width:100%;height:8px;border-radius:9px;background:var(--panel);overflow:hidden;margin-top:auto}.m-bar i{display:block;height:100%;background:linear-gradient(90deg,#55c26b,#f2a516,#e6261f)}
+.chip{display:inline-block;font-size:11.5px;font-weight:700;border-radius:99px;padding:2px 8px;background:color-mix(in srgb,var(--blue) 14%,var(--card));color:light-dark(#0a3fb0,#9db7f5)}.chip.g{background:color-mix(in srgb,#1d9e75 18%,var(--card));color:light-dark(#0b7a46,#7fd3a8)}.chip.r{background:color-mix(in srgb,#e6261f 15%,var(--card));color:light-dark(#b2321c,#f3a092)}.chip.w{background:color-mix(in srgb,#f2a516 20%,var(--card));color:light-dark(#8a5a00,#f2c46b)}
+.small-seg{margin:6px 0 4px}.small-seg button{padding:6px;font-size:13px}
+.chart .grid-l{stroke:var(--line);stroke-width:1}
+.legend.small i{width:12px;height:4px;border-radius:2px}
+.m-spark{display:block;margin-top:8px}.m-row>span{display:flex;flex-direction:column}
