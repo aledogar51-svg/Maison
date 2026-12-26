@@ -1,8 +1,9 @@
 /* Version de l'appli : on reste en v1 et on monte le deuxième chiffre à chaque mise à jour (1.1, 1.2, 1.3…).
    Penser à mettre le même numéro dans sw.js (VERSION). */
-export const VERSION = '1.13';
+export const VERSION = '1.14';
 export const DATE = '21/12/2026';
 export const NOTES = [
+  'Météo : onglet à part dans la barre du bas',
   'Météo : ta station WS6262 sur l\'Accueil (dehors, dedans, vent, pluie, alertes gel et humidité) et un onglet Consos › Météo (perte de chaleur la nuit, humidité)',
   'Eau : message clair quand Veolia bloque temporairement la demande',
   'Eau : détail de la dernière réponse de Veolia dans Réglages (jours envoyés, période)',

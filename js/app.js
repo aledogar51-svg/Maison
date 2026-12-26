@@ -139,7 +139,7 @@ function upcoming(days = 30) {
 }
 
 /* ---------- Vues ---------- */
-const TABS = { accueil: renderAccueil, consos: renderConsos, reseaux: renderReseaux, calendrier: renderCalendrier, infos: renderInfos, reglages: renderReglages };
+const TABS = { accueil: renderAccueil, consos: renderConsos, meteo: () => renderMeteoTab(), reseaux: renderReseaux, calendrier: renderCalendrier, infos: renderInfos, reglages: renderReglages };
 function route() {
   const t = (location.hash.slice(1) || 'accueil');
   const tab = TABS[t] ? t : 'accueil';
@@ -338,8 +338,8 @@ function meteoCard() {
   const loc = meteoLocal(), a = loc.actuel; if (!a) return '';
   const mn = minNuit(loc), min = a.t ? Math.round((Date.now() - a.t) / 6e4) : null;
   return `<div class="card hero m-card"><div class="ch"><b>Météo à la maison</b><span class="muted small">${min == null ? '' : min < 2 ? "à l'instant" : min < 60 ? `il y a ${min} min` : `il y a ${Math.round(min / 60)} h`}</span></div>
-    <div class="m-two"><a href="#consos" data-kind="meteo"><span class="m-lbl">Dehors</span><span class="m-t">${deg(a.tout)}<small> °C</small></span><span class="muted small">${a.hout != null ? num(a.hout) + ' %' : ''}${mn != null ? ' · min nuit ' + deg(mn) + ' °C' : ''}</span></a>
-    <a href="#consos" data-kind="meteo"><span class="m-lbl">Dedans</span><span class="m-t">${deg(a.tin)}<small> °C</small></span><span class="muted small">${a.hin != null ? num(a.hin) + " % d'humidité" : ''}</span></a></div>
+    <div class="m-two"><a href="#meteo"><span class="m-lbl">Dehors</span><span class="m-t">${deg(a.tout)}<small> °C</small></span><span class="muted small">${a.hout != null ? num(a.hout) + ' %' : ''}${mn != null ? ' · min nuit ' + deg(mn) + ' °C' : ''}</span></a>
+    <a href="#meteo"><span class="m-lbl">Dedans</span><span class="m-t">${deg(a.tin)}<small> °C</small></span><span class="muted small">${a.hin != null ? num(a.hin) + " % d'humidité" : ''}</span></a></div>
     <div class="m-chips">${a.vent != null ? `<span>💨 ${num(a.vent)} km/h${a.rafale ? ` · rafales ${num(a.rafale)}` : ''}</span>` : ''}${a.pluie24 != null ? `<span>🌧 ${num(a.pluie24, 1)} mm sur 24 h</span>` : ''}${a.p ? `<span>📈 ${num(a.p)} hPa</span>` : ''}</div>
     ${meteoAlertes(a, loc, true)}</div>`;
 }
@@ -364,7 +364,7 @@ function nuitSVG(rows, w) {
   for (let m = Math.ceil(t0 / 240) * 240; m <= t1; m += 240) s += `<text x="${x(m)}" y="${h - 4}" text-anchor="middle" class="ax">${(m / 60) % 24}h</text>`;
   return s + '</svg>';
 }
-function renderMeteoTab(seg) {
+function renderMeteoTab() {
   const loc = meteoLocal(), a = loc.actuel, H = loc.heures || {}, t = ymd(today()), hier = ymd(addDays(today(), -1));
   const rows = [...(H[hier] || []).filter(r => r[0] >= '20:00').map(r => ({ x: hmMin(r[0]), v: r[COL.tin] })), ...(H[t] || []).map(r => ({ x: 1440 + hmMin(r[0]), v: r[COL.tin] }))];
   const n = nuit(H[hier], H[t]) || db.meteo?.jours?.[t]?.nuit;
@@ -373,7 +373,7 @@ function renderMeteoTab(seg) {
   const hum = a?.hin, conseil = hum == null ? '' : hum > 65 ? '<div class="m-alert info"><span class="ic">🪟</span><div><b>Pense à aérer 10 minutes</b><span class="muted small">Au-dessus de 65 %, risque de condensation et de moisissures.</span></div></div>'
     : hum < 35 ? '<div class="m-alert info"><span class="ic">💧</span><div><b>Air trop sec</b><span class="muted small">Sous 35 %, gorge et yeux secs : un bol d\'eau sur le radiateur ou un humidificateur aide.</span></div></div>'
     : '<p class="muted small">Bon niveau d\'humidité.</p>';
-  view.innerHTML = `<h1>Consommations</h1>${seg}
+  view.innerHTML = `<h1>Météo</h1>
     ${!a ? `<div class="card"><b>Station météo</b><p class="muted">${esc(loc.error || (db.linky?.url ? 'Récupération des mesures…' : 'Règle d\'abord le Linky automatique dans Réglages : la station passe par le même script Google.'))}</p></div>` : `
     <div class="grid"><section class="col">
       <div class="card hero"><div class="m-two"><div><span class="m-lbl">Dehors</span><span class="m-t">${deg(a.tout)}<small> °C</small></span></div><div><span class="m-lbl">Dedans</span><span class="m-t">${deg(a.tin)}<small> °C</small></span></div></div>${meteoAlertes(a, loc, false)}</div>
@@ -395,11 +395,7 @@ function bindGoto() {
 let consoKind = 'elec', consoYear = today().getFullYear(), showAll = false, onResize = null;
 addEventListener('resize', () => onResize && onResize());
 function renderConsos() {
-  if (consoKind === 'meteo') {
-    renderMeteoTab(`<div class="seg" role="tablist"><button type="button" data-k="elec">Électricité</button><button type="button" data-k="eau">Eau</button><button type="button" data-k="meteo" class="on">Météo</button></div>`);
-    view.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { consoKind = b.dataset.k; renderConsos(); });
-    return;
-  }
+  if (consoKind === 'meteo') consoKind = 'elec';
   const k = consoKind, m = monthly(k), u = UNIT[k], [c1, c2, c3] = COLORS[k], y = consoYear;
   const cur = Array.from({ length: 12 }, (_, i) => m[mk(y, i)] ?? null), prev = Array.from({ length: 12 }, (_, i) => m[mk(y - 1, i)] ?? null);
   const tot = cur.reduce((a, v) => a + (v || 0), 0), n = cur.filter(v => v != null).length;
@@ -426,7 +422,7 @@ function renderConsos() {
         <div class="card"><b>Relevés enregistrés</b>${list.length ? `<ul class="list">${(showAll ? list : list.slice(0, 8)).map(r => `<li><span>${fmtDay(parse(r.d))} ${parse(r.d).getFullYear()}</span><span>${num(r.v, 2)} ${u}</span><button type="button" class="x" data-del="${esc(r.d)}" aria-label="Supprimer ce relevé">×</button></li>`).join('')}</ul>${list.length > 8 ? `<button type="button" id="r-all">${showAll ? 'Voir moins' : `Voir les ${list.length} relevés`}</button>` : ''}` : '<p class="muted">Aucun relevé pour l\'instant.</p>'}</div>`;
   view.innerHTML = `
     <h1>Consommations</h1>
-    <div class="seg" role="tablist"><button type="button" data-k="elec" class="${k === 'elec' ? 'on' : ''}">Électricité</button><button type="button" data-k="eau" class="${k === 'eau' ? 'on' : ''}">Eau</button><button type="button" data-k="meteo">Météo</button></div>
+    <div class="seg" role="tablist"><button type="button" data-k="elec" class="${k === 'elec' ? 'on' : ''}">Électricité</button><button type="button" data-k="eau" class="${k === 'eau' ? 'on' : ''}">Eau</button></div>
     ${LK ? `<div class="grid">
       <section class="col">${LK.hero}${LK.j14}${LK.jt}${LK.clair}</section>
       <section class="col"><h2 class="sub">Mois par mois</h2>${annee}
@@ -734,7 +730,7 @@ async function autoLinky() {
   const a = await linkySync(db), b = await veoliaSync(db), m0 = meteoLocal().last, c = await meteoSync(db);
   if (JSON.stringify([db.linky || null, db.veolia || null]) !== before || c) { changed(); if (a || b || c) route(); }
   /* Mesures météo du moment (gardées sur l'appareil) : rafraîchir l'Accueil ou l'onglet Météo. */
-  if (!(a || b || c) && meteoLocal().last !== m0 && ['', '#accueil', '#consos'].includes(location.hash)) route();
+  if (!(a || b || c) && meteoLocal().last !== m0 && ['', '#accueil', '#meteo'].includes(location.hash)) route();
 }
 autoLinky();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) autoLinky(); });
