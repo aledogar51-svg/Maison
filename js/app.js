@@ -5,6 +5,7 @@ import { seed } from './data.js';
 import { Editor } from './editor.js';
 import { ICONS } from './icons.js';
 import { linkySync, veoliaSync, veoliaLogin, veoliaConnecte, veoliaDeconnecter } from './linky.js';
+import { meteoSync, meteoLocal, nuit, COL } from './meteo.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -173,12 +174,13 @@ function renderAccueil() {
     const delta = last.prev ? Math.round((last.v - last.prev) / last.prev * 100) : null;
     return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b><b>${num(last.v, kind === 'eau' ? 1 : 0)} ${UNIT[kind]}</b></div>
       <div class="mini">${m.map((x, i) => `<i style="height:${x.v ? Math.max(4, x.v / max * 100) : 2}%;background:${i === m.length - 1 ? c2 : c3}" title="${MOIS[x.d.getMonth()]} : ${x.v ? num(x.v) : '—'}"></i>`).join('')}</div>
-      <span class="muted">${MOIS[last.d.getMonth()]} ${last.d.getFullYear()}${delta != null ? ` · ${delta > 0 ? '+' : ''}${delta} % par rapport à l'an dernier` : ''}</span>${kind === 'elec' ? linkyLine() : veoliaLine()}</a>`;
+      <span class="muted">${MOIS[last.d.getMonth()]} ${last.d.getFullYear()}${delta != null ? ` · ${delta > 0 ? '+' : ''}${delta} % par rapport à l'an dernier` : ''}</span>${kind === 'elec' ? linkyLine() + froidLine() : veoliaLine()}</a>`;
   };
   view.innerHTML = `
     <h1>Bonjour</h1><p class="muted big">${fmtDay(t).replace(/^./, c => c.toUpperCase())}</p>
     <div class="grid">
       <section class="col">
+        ${meteoCard()}
         ${alerts.join('')}
         ${dechs.length ? `<a class="card link" href="#calendrier"><div class="ch"><b>Déchetteries</b><span class="muted small">${saison(t) === 'ete' ? 'horaires d\'été' : 'horaires d\'hiver'}</span></div>
           ${tFerie ? '<span class="warn small">Jour férié : toutes les déchetteries sont fermées.</span>' : ''}
@@ -192,6 +194,7 @@ function renderAccueil() {
       </section>
     </div>`;
   view.querySelectorAll('[data-kind]').forEach(a => a.onclick = () => { consoKind = a.dataset.kind; });
+  bindGoto();
   const marquer = (key, skip) => { const n = new Date(); (db.sortis ||= {})[key] = { par: prenom(), a: `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}`, ...(skip ? { skip: true } : {}) }; nettoyerSortis(); changed(); renderAccueil(); };
   view.querySelectorAll('[data-sorti]').forEach(b => b.onclick = () => marquer(b.dataset.sorti, false));
   view.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => marquer(b.dataset.skip, true));
@@ -312,9 +315,91 @@ function dayCards(kind) {
     }
   };
 }
+/* ---------- Météo (station Tuya) ---------- */
+const TUYA_FIN_DEFAUT = '2027-01-26';
+const deg = v => v == null ? '—' : `${num(v, 1)}`;
+/* Température la plus basse dehors cette nuit (20 h hier → 9 h aujourd'hui). */
+function minNuit(loc) {
+  const H = loc.heures || {}, t = ymd(today()), h = ymd(addDays(today(), -1));
+  const v = [...(H[h] || []).filter(r => r[0] >= '20:00'), ...(H[t] || []).filter(r => r[0] < '09:00')].map(r => r[COL.tout]).filter(x => x != null);
+  return v.length ? Math.min(...v) : null;
+}
+function meteoAlertes(a, loc, accueil) {
+  const out = [], mn = minNuit(loc), age = a?.t ? (Date.now() - a.t) / 36e5 : 0;
+  if (a && (a.tout != null && a.tout <= 0.5 || mn != null && mn <= 0)) out.push(`<div class="m-alert"><span class="ic">❄️</span><div><b>${a.tout != null && a.tout <= 0.5 ? 'Il gèle dehors' : `Gel cette nuit (${deg(mn)} °C)`}</b><span class="muted small">Pense au robinet extérieur.</span> <button type="button" class="link-btn" data-goto="eau|extérieur">Voir dans le schéma d'eau →</button></div></div>`);
+  if (accueil && a?.hin != null && a.hin > 65) out.push(`<div class="m-alert info"><span class="ic">🪟</span><div><b>Humidité à ${num(a.hin)} % dedans : pense à aérer 10 minutes</b></div></div>`);
+  if (a?.pile != null && a.pile < 20) out.push(`<div class="m-alert info"><span class="ic">🔋</span><div><b>Piles de la station faibles (${num(a.pile)} %)</b></div></div>`);
+  if (age > 2) out.push(`<div class="m-alert info"><span class="ic">📡</span><div><b>La station n'a rien envoyé depuis ${age < 48 ? Math.round(age) + ' h' : Math.round(age / 24) + ' jours'}</b><span class="muted small">Vérifie son Wi-Fi et ses piles.</span></div></div>`);
+  const fin = db.meteo?.tuyaFin || TUYA_FIN_DEFAUT, j = Math.round((parse(fin) - today()) / 864e5);
+  if (db.linky?.url && a && j <= 10) out.push(`<div class="m-alert"><span class="ic">⏳</span><div><b>Accès gratuit Tuya : ${j < 0 ? 'terminé' : `à prolonger avant le ${fmtDay(parse(fin))}`}</b><span class="muted small">platform.tuya.com › Cloud › Cloud Services › IoT Core › View Details › Extend, puis mets la nouvelle date dans Réglages.</span></div></div>`);
+  return out.join('');
+}
+function meteoCard() {
+  const loc = meteoLocal(), a = loc.actuel; if (!a) return '';
+  const mn = minNuit(loc), min = a.t ? Math.round((Date.now() - a.t) / 6e4) : null;
+  return `<div class="card hero m-card"><div class="ch"><b>Météo à la maison</b><span class="muted small">${min == null ? '' : min < 2 ? "à l'instant" : min < 60 ? `il y a ${min} min` : `il y a ${Math.round(min / 60)} h`}</span></div>
+    <div class="m-two"><a href="#consos" data-kind="meteo"><span class="m-lbl">Dehors</span><span class="m-t">${deg(a.tout)}<small> °C</small></span><span class="muted small">${a.hout != null ? num(a.hout) + ' %' : ''}${mn != null ? ' · min nuit ' + deg(mn) + ' °C' : ''}</span></a>
+    <a href="#consos" data-kind="meteo"><span class="m-lbl">Dedans</span><span class="m-t">${deg(a.tin)}<small> °C</small></span><span class="muted small">${a.hin != null ? num(a.hin) + " % d'humidité" : ''}</span></a></div>
+    <div class="m-chips">${a.vent != null ? `<span>💨 ${num(a.vent)} km/h${a.rafale ? ` · rafales ${num(a.rafale)}` : ''}</span>` : ''}${a.pluie24 != null ? `<span>🌧 ${num(a.pluie24, 1)} mm sur 24 h</span>` : ''}${a.p ? `<span>📈 ${num(a.p)} hPa</span>` : ''}</div>
+    ${meteoAlertes(a, loc, true)}</div>`;
+}
+/* « Froid : +X € par rapport à un jour doux » quand on a assez de jours doux connus. */
+function froidLine() {
+  const J = db.meteo?.jours || {}, D = db.linky?.days || {}, p = prix();
+  const doux = Object.keys(J).filter(k => J[k].toutMoy >= 12 && D[k] != null).map(k => D[k]);
+  const ks = Object.keys(D).sort(), h = ks[ks.length - 1];
+  if (doux.length < 3 || !h || !J[h] || J[h].toutMoy == null || J[h].toutMoy >= 8) return '';
+  const extra = D[h] - doux.reduce((s, x) => s + x, 0) / doux.length;
+  return extra > 0.5 ? `<span class="pill">▲ Froid (${deg(J[h].toutMoy)} °C) : +${p ? eur(extra * p) : num(extra, 1) + ' kWh'} par rapport à un jour doux</span>` : '';
+}
+function nuitSVG(rows, w) {
+  const h = 150, B = h - 22, L = 26, pts = rows.filter(r => r.v != null); if (pts.length < 2) return '';
+  const t0 = rows[0].x, t1 = Math.max(t0 + 6 * 60, rows[rows.length - 1].x), vs = pts.map(r => r.v);
+  const lo = Math.floor(Math.min(...vs) - 0.5), hi = Math.ceil(Math.max(...vs) + 0.5);
+  const x = m => L + (m - t0) / (t1 - t0) * (w - L - 4), y = v => 6 + (hi - v) / (hi - lo || 1) * (B - 6);
+  let s = `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Température dedans depuis hier soir">`;
+  const n0 = 22 * 60, n1 = 30 * 60; if (n1 > t0 && n0 < t1) s += `<rect x="${x(Math.max(n0, t0))}" y="2" width="${x(Math.min(n1, t1)) - x(Math.max(n0, t0))}" height="${B - 2}" class="hc"/><text x="${x(Math.max(n0, t0)) + 4}" y="14" class="ax">nuit</text>`;
+  for (let v = lo; v <= hi; v++) s += `<text x="0" y="${y(v) + 4}" class="ax">${v}°</text>`;
+  s += `<polyline points="${pts.map(r => `${x(r.x).toFixed(1)},${y(r.v).toFixed(1)}`).join(' ')}" class="m-line"/>`;
+  for (let m = Math.ceil(t0 / 240) * 240; m <= t1; m += 240) s += `<text x="${x(m)}" y="${h - 4}" text-anchor="middle" class="ax">${(m / 60) % 24}h</text>`;
+  return s + '</svg>';
+}
+function renderMeteoTab(seg) {
+  const loc = meteoLocal(), a = loc.actuel, H = loc.heures || {}, t = ymd(today()), hier = ymd(addDays(today(), -1));
+  const rows = [...(H[hier] || []).filter(r => r[0] >= '20:00').map(r => ({ x: hmMin(r[0]), v: r[COL.tin] })), ...(H[t] || []).map(r => ({ x: 1440 + hmMin(r[0]), v: r[COL.tin] }))];
+  const n = nuit(H[hier], H[t]) || db.meteo?.jours?.[t]?.nuit;
+  const mois = t.slice(0, 7), nuits = Object.entries(db.meteo?.jours || {}).filter(([k, v]) => k.startsWith(mois) && v.nuit).map(([, v]) => v.nuit.perte);
+  const moyN = nuits.length ? nuits.reduce((s, x) => s + x, 0) / nuits.length : null;
+  const hum = a?.hin, conseil = hum == null ? '' : hum > 65 ? '<div class="m-alert info"><span class="ic">🪟</span><div><b>Pense à aérer 10 minutes</b><span class="muted small">Au-dessus de 65 %, risque de condensation et de moisissures.</span></div></div>'
+    : hum < 35 ? '<div class="m-alert info"><span class="ic">💧</span><div><b>Air trop sec</b><span class="muted small">Sous 35 %, gorge et yeux secs : un bol d\'eau sur le radiateur ou un humidificateur aide.</span></div></div>'
+    : '<p class="muted small">Bon niveau d\'humidité.</p>';
+  view.innerHTML = `<h1>Consommations</h1>${seg}
+    ${!a ? `<div class="card"><b>Station météo</b><p class="muted">${esc(loc.error || (db.linky?.url ? 'Récupération des mesures…' : 'Règle d\'abord le Linky automatique dans Réglages : la station passe par le même script Google.'))}</p></div>` : `
+    <div class="grid"><section class="col">
+      <div class="card hero"><div class="m-two"><div><span class="m-lbl">Dehors</span><span class="m-t">${deg(a.tout)}<small> °C</small></span></div><div><span class="m-lbl">Dedans</span><span class="m-t">${deg(a.tin)}<small> °C</small></span></div></div>${meteoAlertes(a, loc, false)}</div>
+      <div class="card"><div class="ch"><b>La nuit dernière</b><span class="muted small">température dedans</span></div><div id="m-nuit"></div>
+        ${n ? `<p>La maison a perdu <b>${num(n.perte, 1)} °C</b> entre 22 h et le matin${n.dehors != null ? `, avec ${deg(n.dehors)} °C dehors` : ''}.</p>` : '<p class="muted small">Le calcul de la nuit apparaîtra demain matin (il faut un relevé vers 22 h puis au petit matin).</p>'}
+        <span class="muted small">${moyN != null ? `Moyenne de ${MOIS[today().getMonth()]} : ${num(moyN, 1)} °C sur ${nuits.length} nuit${nuits.length > 1 ? 's' : ''}. ` : ''}Plus ce chiffre baisse au fil des travaux, mieux la maison est isolée.</span></div>
+    </section><section class="col">
+      <div class="card"><div class="ch"><b>Humidité dedans</b><b>${hum != null ? num(hum) + ' %' : '—'}</b></div>
+        <div class="gauge"><b style="left:${Math.max(0, Math.min(100, hum ?? 50))}%"></b></div><div class="scale"><span>trop sec</span><span>idéal 40–60 %</span><span>trop humide</span></div>${conseil}</div>
+    </section></div>`}`;
+  const draw = () => { const c = $('#m-nuit'); if (c) c.innerHTML = nuitSVG(rows, Math.max(280, c.clientWidth)) || '<p class="muted small">Pas encore assez de relevés depuis hier soir.</p>'; };
+  draw(); onResize = draw; bindGoto();
+}
+const hmMin = hm => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+/* Lien vers un appareil dans les schémas (ex. robinet extérieur). */
+function bindGoto() {
+  view.querySelectorAll('[data-goto]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); const [k, q] = b.dataset.goto.split('|'); netKind = k; netQuery = q; location.hash = '#reseaux'; if (location.hash === '#reseaux') route(); });
+}
 let consoKind = 'elec', consoYear = today().getFullYear(), showAll = false, onResize = null;
 addEventListener('resize', () => onResize && onResize());
 function renderConsos() {
+  if (consoKind === 'meteo') {
+    renderMeteoTab(`<div class="seg" role="tablist"><button type="button" data-k="elec">Électricité</button><button type="button" data-k="eau">Eau</button><button type="button" data-k="meteo" class="on">Météo</button></div>`);
+    view.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { consoKind = b.dataset.k; renderConsos(); });
+    return;
+  }
   const k = consoKind, m = monthly(k), u = UNIT[k], [c1, c2, c3] = COLORS[k], y = consoYear;
   const cur = Array.from({ length: 12 }, (_, i) => m[mk(y, i)] ?? null), prev = Array.from({ length: 12 }, (_, i) => m[mk(y - 1, i)] ?? null);
   const tot = cur.reduce((a, v) => a + (v || 0), 0), n = cur.filter(v => v != null).length;
@@ -341,7 +426,7 @@ function renderConsos() {
         <div class="card"><b>Relevés enregistrés</b>${list.length ? `<ul class="list">${(showAll ? list : list.slice(0, 8)).map(r => `<li><span>${fmtDay(parse(r.d))} ${parse(r.d).getFullYear()}</span><span>${num(r.v, 2)} ${u}</span><button type="button" class="x" data-del="${esc(r.d)}" aria-label="Supprimer ce relevé">×</button></li>`).join('')}</ul>${list.length > 8 ? `<button type="button" id="r-all">${showAll ? 'Voir moins' : `Voir les ${list.length} relevés`}</button>` : ''}` : '<p class="muted">Aucun relevé pour l\'instant.</p>'}</div>`;
   view.innerHTML = `
     <h1>Consommations</h1>
-    <div class="seg" role="tablist"><button type="button" data-k="elec" class="${k === 'elec' ? 'on' : ''}">Électricité</button><button type="button" data-k="eau" class="${k === 'eau' ? 'on' : ''}">Eau</button></div>
+    <div class="seg" role="tablist"><button type="button" data-k="elec" class="${k === 'elec' ? 'on' : ''}">Électricité</button><button type="button" data-k="eau" class="${k === 'eau' ? 'on' : ''}">Eau</button><button type="button" data-k="meteo">Météo</button></div>
     ${LK ? `<div class="grid">
       <section class="col">${LK.hero}${LK.j14}${LK.jt}${LK.clair}</section>
       <section class="col"><h2 class="sub">Mois par mois</h2>${annee}
@@ -539,6 +624,12 @@ function renderReglages() {
         <label for="veo-p">Mot de passe Veolia</label><input id="veo-p" type="password" autocomplete="current-password" required>
         <p class="err" id="veo-err"></p><button type="submit" class="primary" ${db.linky?.url ? '' : 'disabled'}>Se connecter à Veolia</button>`}
       <p class="ok small" id="veo-ok"></p></form>
+    ${(() => { const loc = meteoLocal(), a = loc.actuel; return `<form class="card" id="f-met"><b>Station météo (Tuya)</b>
+      <p class="muted small">Ta station WS6262 est lue par le même script Google, toutes les 30 minutes. Les clés Tuya (TUYA_ID, TUYA_SECRET) sont dans les propriétés du script, jamais dans l'appli.</p>
+      ${a ? `<p class="muted small">Dernière mesure : ${new Date(a.t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} · relevé automatique ${loc.releveAuto ? 'actif' : '<b>pas installé</b> (fonction installer() du script)'} · ${Object.keys(db.meteo?.jours || {}).length} jours résumés</p>` : ''}
+      ${loc.error ? `<p class="err">${esc(loc.error)}</p>` : ''}
+      <label for="met-fin">Fin de l'accès gratuit Tuya (rappel 10 jours avant)</label><input id="met-fin" type="date" value="${esc(db.meteo?.tuyaFin || TUYA_FIN_DEFAUT)}">
+      <div class="row"><button type="submit">Enregistrer et actualiser</button></div><p class="ok small" id="met-ok"></p></form>`; })()}
     <form class="card" id="f-pre"><b>Ton prénom sur cet appareil</b><span class="muted small">Affiché quand tu valides une tâche (« Sorti par … »).</span>
       <label for="p-n">Prénom</label><input id="p-n" autocomplete="given-name" value="${esc(prenom())}"><button type="submit">Enregistrer</button><p class="ok small" id="p-ok"></p></form>
     <form class="card" id="f-tar"><b>Tarifs (pour estimer le coût)</b>
@@ -572,6 +663,7 @@ function renderReglages() {
     db.veolia = Object.assign(db.veolia || {}, { on: true, error: '' }); veoGo();
   });
   $('#veo-go') && ($('#veo-go').onclick = veoGo);
+  $('#f-met').onsubmit = async e => { e.preventDefault(); (db.meteo ||= {}).tuyaFin = $('#met-fin').value || TUYA_FIN_DEFAUT; $('#met-ok').textContent = 'Actualisation…'; await meteoSync(db, true); changed(); renderReglages(); $('#met-ok').textContent = meteoLocal().actuel ? 'Mesures à jour.' : ''; };
   $('#veo-off') && ($('#veo-off').onclick = () => { veoliaDeconnecter(); renderReglages(); });
   $('#lk-del') && ($('#lk-del').onclick = () => { delete db.linky; changed(); renderReglages(); });
   $('#f-pre').onsubmit = e => { e.preventDefault(); try { localStorage.setItem('suivi-maison-prenom', $('#p-n').value.trim()); } catch (x) {} $('#p-ok').textContent = 'Prénom enregistré.'; };
@@ -639,8 +731,10 @@ function startPolling() {
 route();
 async function autoLinky() {
   const before = JSON.stringify([db.linky || null, db.veolia || null]);
-  const a = await linkySync(db), b = await veoliaSync(db);
-  if (JSON.stringify([db.linky || null, db.veolia || null]) !== before) { changed(); if (a || b) route(); }
+  const a = await linkySync(db), b = await veoliaSync(db), m0 = meteoLocal().last, c = await meteoSync(db);
+  if (JSON.stringify([db.linky || null, db.veolia || null]) !== before || c) { changed(); if (a || b || c) route(); }
+  /* Mesures météo du moment (gardées sur l'appareil) : rafraîchir l'Accueil ou l'onglet Météo. */
+  if (!(a || b || c) && meteoLocal().last !== m0 && ['', '#accueil', '#consos'].includes(location.hash)) route();
 }
 autoLinky();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) autoLinky(); });

@@ -104,3 +104,11 @@ Le pare-feu de Veolia refuse les connexions venant des serveurs Google. Donc :
 2. Chaque jour, l'appli obtient un jeton Veolia valable 1 h et l'envoie au script Google (`outils/linky-script.gs`), qui lit les consommations et les renvoie.
 
 La première demande enregistre l'empreinte de ton token Conso API dans la propriété `EMPREINTE_APPLI` du script : seule ton appli peut ensuite demander l'eau. Si tu changes de token, supprime cette propriété.
+
+
+## Station météo (WS6262, Tuya)
+
+1. Projet cloud « Ma maison » sur platform.tuya.com (centre de données Europe centrale), compte de l'appli Tuya relié, station liée au projet.
+2. Dans le script Google : Paramètres du projet › Propriétés du script › `TUYA_ID` et `TUYA_SECRET` (onglet Overview du projet Tuya). Ne les mets jamais dans le code ni sur GitHub.
+3. Dans l'éditeur du script : choisis la fonction `installer`, puis Exécuter (une autorisation Google est demandée la première fois). Elle crée un relevé toutes les 30 minutes.
+4. L'accès gratuit Tuya (IoT Core) est à prolonger environ tous les 1 à 6 mois : Cloud › Cloud Services › IoT Core › View Details › Extend. L'appli te le rappelle 10 jours avant la date indiquée dans Réglages › Station météo.

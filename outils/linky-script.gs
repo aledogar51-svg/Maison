@@ -13,6 +13,10 @@
  * valable 1 heure ; le script s'en sert pour lire tes consommations. Ni ton e-mail ni ton mot de passe
  * Veolia ne passent par ce script. Seule ton appli peut demander l'eau : la première demande enregistre
  * l'empreinte de ton token Conso API (propriété EMPREINTE_APPLI) ; si tu changes de token, supprime-la.
+ *
+ * Météo (station WS6262 via le cloud Tuya) : propriétés du script TUYA_ID et TUYA_SECRET (projet cloud
+ * « Ma maison » sur platform.tuya.com, onglet Overview). Lance une fois la fonction installer() : elle crée
+ * un relevé automatique toutes les 30 minutes et garde 62 jours d'historique dans les propriétés du script.
  */
 const API = 'https://conso.boris.sh/api/';
 /* type=jour : total de chaque journée · type=courbe : consommation par demi-heure (journée type). */
@@ -28,6 +32,7 @@ function doGet(e) {
   try { pointId = prm(token); } catch (err) { return reponse({ erreur: 'token' }); }
   if (!/^\d{14}$/.test(String(pointId))) return reponse({ erreur: 'token' });
   if (p.type === 'eau') return eau(p, token);
+  if (p.type === 'meteo') return meteo(p, token);
   const type = TYPES[p.type || 'jour'];
   if (!type) return reponse({ erreur: 'type' });
 
@@ -49,9 +54,7 @@ const VEOLIA = { api: 'https://prd-ael-sirius-backend.istefr.fr' };
 
 function eau(p, token) {
   if (!p.jeton) return reponse({ erreur: 'veolia-jeton' });
-  const props = PropertiesService.getScriptProperties();
-  const emp = empreinte(token), connue = props.getProperty('EMPREINTE_APPLI');
-  if (!connue) props.setProperty('EMPREINTE_APPLI', emp); else if (connue !== emp) return reponse({ erreur: 'appli' });
+  if (!monAppli(token)) return reponse({ erreur: 'appli' });
 
   const cache = CacheService.getScriptCache(), cle = empreinte('eau2' + p.dateDebut + p.dateFin), deja = cache.get(cle);
   if (deja) return ContentService.createTextOutput(deja).setMimeType(ContentService.MimeType.JSON);
@@ -85,6 +88,81 @@ function eau(p, token) {
     if (!manques.length && texte.length < 90000) cache.put(cle, texte, 21600);
     return ContentService.createTextOutput(texte).setMimeType(ContentService.MimeType.JSON);
   } catch (err) { return reponse({ erreur: 'veolia-donnees', detail: String(err.message || err) }); }
+}
+
+/* Seule ton appli : la première demande enregistre l'empreinte du token, les suivantes doivent la présenter. */
+function monAppli(token) {
+  const props = PropertiesService.getScriptProperties(), emp = empreinte(token), connue = props.getProperty('EMPREINTE_APPLI');
+  if (!connue) { props.setProperty('EMPREINTE_APPLI', emp); return true; }
+  return connue === emp;
+}
+
+/* ---------- Météo : station Tuya ---------- */
+const TUYA = { api: 'https://openapi.tuyaeu.com', station: 'bf1b534002c374e533xsqh', fuseau: 'Europe/Paris', jours: 62 };
+const hexa = b => b.map(x => ('0' + (x & 255).toString(16)).slice(-2)).join('');
+
+/* Appel signé à l'API Tuya (signature HMAC-SHA256, jeton gardé en cache). */
+function tuya(chemin) {
+  const P = PropertiesService.getScriptProperties(), id = P.getProperty('TUYA_ID'), secret = P.getProperty('TUYA_SECRET');
+  if (!id || !secret) throw new Error('tuya-identifiants');
+  const cache = CacheService.getScriptCache(), vide = hexa(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, ''));
+  const appel = (path, jeton) => {
+    const t = String(Date.now());
+    const sign = hexa(Utilities.computeHmacSha256Signature(id + (jeton || '') + t + 'GET\n' + vide + '\n\n' + path, secret)).toUpperCase();
+    const h = { client_id: id, sign: sign, t: t, sign_method: 'HMAC-SHA256' }; if (jeton) h.access_token = jeton;
+    const r = JSON.parse(UrlFetchApp.fetch(TUYA.api + path, { headers: h, muteHttpExceptions: true }).getContentText());
+    if (!r.success) throw new Error('tuya ' + r.code + ' : ' + r.msg);
+    return r.result;
+  };
+  for (let essai = 0; essai < 2; essai++) {
+    let jeton = cache.get('tuya-jeton');
+    if (!jeton) { const j = appel('/v1.0/token?grant_type=1'); jeton = j.access_token; cache.put('tuya-jeton', jeton, Math.max(60, Math.min(21600, j.expire_time - 300))); }
+    try { return appel(chemin, jeton); }
+    catch (err) { if (essai === 0 && /\b(1010|1011|1004)\b/.test(err.message)) { cache.remove('tuya-jeton'); continue; } throw err; }
+  }
+}
+
+/* Mesures actuelles de la station, dans les bonnes unités. */
+function lireStation() {
+  const v = {}; tuya('/v1.0/devices/' + TUYA.station + '/status').forEach(x => { v[x.code] = x.value; });
+  const d = (k, e) => (v[k] == null || v[k] === '') ? null : Math.round(v[k] / Math.pow(10, e) * 10) / 10;
+  return { t: Date.now(), tin: d('temp_current', 1), hin: d('humidity_value', 0), tout: d('temp_current_external', 1), hout: d('humidity_outdoor', 0),
+    p: d('atmospheric_pressture', 0), vent: d('windspeed_avg', 1), rafale: d('windspeed_gust', 1), pluie1h: d('rain_1h', 1), pluie24: d('rain_24h', 1),
+    ressenti: d('feellike_temp', 1), rosee: d('dew_point_temp', 1), uv: d('uv_index', 0), pile: d('battery_percentage', 0) };
+}
+
+/* Relevé automatique (toutes les 30 min) : une ligne compacte par relevé, une propriété par jour. */
+function releveMeteo() {
+  const r = lireStation(), P = PropertiesService.getScriptProperties(), maintenant = new Date();
+  const jour = Utilities.formatDate(maintenant, TUYA.fuseau, 'yyyy-MM-dd'), hm = Utilities.formatDate(maintenant, TUYA.fuseau, 'HH:mm');
+  const cle = 'meteo-' + jour, liste = JSON.parse(P.getProperty(cle) || '[]');
+  liste.push([hm, r.tin, r.hin, r.tout, r.hout, r.p, r.vent, r.rafale, r.pluie24]);
+  P.setProperty(cle, JSON.stringify(liste));
+  P.setProperty('meteo-dernier', JSON.stringify(r));
+  const limite = 'meteo-' + Utilities.formatDate(new Date(maintenant.getTime() - TUYA.jours * 864e5), TUYA.fuseau, 'yyyy-MM-dd');
+  P.getKeys().filter(k => /^meteo-\d{4}-\d{2}-\d{2}$/.test(k) && k < limite).forEach(k => P.deleteProperty(k));
+}
+
+/* Pour l'appli : mesures du moment + relevés des jours demandés. */
+function meteo(p, token) {
+  if (!monAppli(token)) return reponse({ erreur: 'appli' });
+  const P = PropertiesService.getScriptProperties();
+  let actuel = null, detail = '';
+  try { actuel = lireStation(); } catch (err) { detail = String(err.message || err); if (detail === 'tuya-identifiants') return reponse({ erreur: 'tuya-identifiants' }); }
+  if (!actuel) actuel = JSON.parse(P.getProperty('meteo-dernier') || 'null');
+  const jours = {};
+  for (let d = new Date(p.dateDebut + 'T12:00:00'); d <= new Date(p.dateFin + 'T12:00:00'); d.setDate(d.getDate() + 1)) {
+    const k = Utilities.formatDate(d, TUYA.fuseau, 'yyyy-MM-dd'), v = P.getProperty('meteo-' + k); if (v) jours[k] = JSON.parse(v);
+  }
+  return reponse({ status: 200, data: { actuel: actuel, jours: jours, releveAuto: ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'releveMeteo'), detail: detail } });
+}
+
+/* À lancer une fois (Exécuter › installer) : relevé automatique toutes les 30 minutes. */
+function installer() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'releveMeteo').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('releveMeteo').timeBased().everyMinutes(30).create();
+  releveMeteo();
+  console.log('Relevé automatique installé. Dernière mesure : ' + PropertiesService.getScriptProperties().getProperty('meteo-dernier'));
 }
 
 function empreinte(t) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t)); }
