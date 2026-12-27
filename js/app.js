@@ -150,6 +150,9 @@ function route() {
   view.focus({ preventScroll: true });
 }
 addEventListener('hashchange', route);
+/* Lien « Prix … · modifier » : ouvre Réglages directement sur la carte des prix. */
+let allerAuxPrix = false;
+document.addEventListener('click', e => { if (e.target.closest('[data-prix]')) { e.preventDefault(); allerAuxPrix = true; if (location.hash === '#reglages') route(); else location.hash = '#reglages'; } });
 
 function renderAccueil() {
   const t = today(), alerts = [];
@@ -313,7 +316,7 @@ function dayCards(kind) {
   return {
     hero: `<div class="card hero"><span class="muted small">${relDay(last).replace(/^./, c => c.toUpperCase())} · ${fmtDay(last)}</span>
       <div class="bignum">${p ? eur(v * p) : q(v)}<em>${p ? q(v) : ''}</em></div>${pill}
-      ${p ? '' : `<span class="muted small">Ajoute le prix ${elec ? 'du kWh' : 'du m³'} dans Réglages pour voir les euros.</span>`}</div>`,
+      ${p ? `<button type="button" class="link-btn small" data-prix>Prix : ${num(elec ? p : p * 1000, 4)} € ${elec ? 'le kWh' : 'le m³'} · modifier</button>` : `<button type="button" class="link-btn small" data-prix>Ajoute le prix ${elec ? 'du kWh' : 'du m³'} pour voir les euros →</button>`}</div>`,
     j14: `<div class="card"><div class="ch"><b>Les 14 derniers jours</b><span class="muted small">${u} par jour</span></div><div id="j14"></div>
       <div class="legend small"><span><i class="lg-lo"></i>normal</span><span><i class="lg-hi"></i>au-dessus de l'habitude</span><span><i class="lg-hab"></i>ton habitude</span></div>
       <p class="muted small" id="j14d">Touche une barre pour voir le détail du jour.</p></div>`,
@@ -713,8 +716,14 @@ function renderInfos() {
 }
 
 function renderReglages() {
+  queueMicrotask(() => { if (!allerAuxPrix) return; allerAuxPrix = false; const f = $('#f-tar'); if (f) { f.scrollIntoView({ behavior: 'smooth', block: 'start' }); f.classList.add('flash'); $('#t-e')?.focus({ preventScroll: true }); } });
   view.innerHTML = `<h1>Réglages</h1>
   <div class="grid"><section class="col">
+    <form class="card" id="f-tar"><b>💶 Prix de l'électricité et de l'eau</b><span class="muted small">Sert à calculer les euros partout dans l'appli. Les prix sont sur tes factures EDF / Veolia.</span>
+      <label for="t-e">Prix du kWh (€)</label><input id="t-e" inputmode="decimal" value="${esc(db.tarifs.elec)}" placeholder="0,2016">
+      <label for="t-w">Prix du m³ d'eau (€)</label><input id="t-w" inputmode="decimal" value="${esc(db.tarifs.eau)}" placeholder="4,30">
+      <label for="t-hc">Heures creuses (facultatif)</label><input id="t-hc" value="${esc(db.tarifs.hc || '')}" placeholder="22h30-6h30 (plusieurs plages : 1h-7h, 13h-15h)">
+      <button type="submit">Enregistrer</button><p class="ok small" id="t-ok"></p></form>
     <div class="card"><b>Stockage des données</b>
       ${store.mode === 'drive' ? `<p>Les données sont sur Google Drive, dans le fichier « suivi-maison-donnees.json ». Tout ce que l'un modifie, l'autre le voit.</p>${store.me ? `<p class="muted small">Compte : ${esc(store.me)}</p>` : ''}<div class="row"><button type="button" id="s-sync">Synchroniser maintenant</button><button type="button" id="s-file">Changer de fichier</button></div>`
         : `<p>Mode local : les données restent dans ce navigateur, sur cet appareil. Pour les partager entre ton PC, ton téléphone et celui de ta femme, ajoute l'identifiant Google dans <code>js/config.js</code> (voir le README).</p>`}</div>
@@ -745,11 +754,6 @@ function renderReglages() {
       <div class="row"><button type="submit">Enregistrer et actualiser</button></div><p class="ok small" id="met-ok"></p></form>`; })()}
     <form class="card" id="f-pre"><b>Ton prénom sur cet appareil</b><span class="muted small">Affiché quand tu valides une tâche (« Sorti par … »).</span>
       <label for="p-n">Prénom</label><input id="p-n" autocomplete="given-name" value="${esc(prenom())}"><button type="submit">Enregistrer</button><p class="ok small" id="p-ok"></p></form>
-    <form class="card" id="f-tar"><b>Tarifs (pour estimer le coût)</b>
-      <label for="t-e">Prix du kWh (€)</label><input id="t-e" inputmode="decimal" value="${esc(db.tarifs.elec)}" placeholder="0,2016">
-      <label for="t-w">Prix du m³ d'eau (€)</label><input id="t-w" inputmode="decimal" value="${esc(db.tarifs.eau)}" placeholder="4,30">
-      <label for="t-hc">Heures creuses (facultatif)</label><input id="t-hc" value="${esc(db.tarifs.hc || '')}" placeholder="22h30-6h30 (plusieurs plages : 1h-7h, 13h-15h)">
-      <button type="submit">Enregistrer</button><p class="ok small" id="t-ok"></p></form>
   </section><section class="col">
     <div class="card"><b>Version ${VERSION}</b><span class="muted small">Mise à jour du ${DATE}</span><ul class="small notes">${NOTES.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>
     <div class="card"><b>Sauvegarde</b><p class="muted small">Télécharge une copie de toutes tes données, ou recharge une copie.</p>

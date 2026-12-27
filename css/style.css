@@ -141,3 +141,5 @@ details.card summary{cursor:pointer;min-height:32px;display:flex;align-items:cen
 .legend.small i{width:12px;height:4px;border-radius:2px}
 .m-spark{display:block;margin-top:8px}.m-row>span{display:flex;flex-direction:column}
 .mini-l{display:flex;gap:6px;margin-top:4px}.mini-l span{flex:1;text-align:center;font-size:11px;color:var(--muted)}
+.card.flash{animation:flash 1.6s ease}@keyframes flash{0%,40%{box-shadow:0 0 0 3px var(--blue)}100%{box-shadow:none}}
+.hero .link-btn[data-prix]{display:block;margin-top:6px;color:var(--blue);text-decoration:none;font-weight:600}
