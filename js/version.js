@@ -1,8 +1,9 @@
 /* Version de l'appli : on reste en v1 et on monte le deuxième chiffre à chaque mise à jour (1.1, 1.2, 1.3…).
    Penser à mettre le même numéro dans sw.js (VERSION). */
-export const VERSION = '1.16';
+export const VERSION = '1.17';
 export const DATE = '21/12/2026';
 export const NOTES = [
+  'Accueil : électricité et eau sur les 7 derniers jours glissants, encart « Saisir un relevé » retiré',
   'Eau : reconnexion automatique à Veolia grâce au gestionnaire de mots de passe de Chrome',
   'Linky : la raison exacte du refus de Conso API est affichée',
   'Météo : nouvel onglet avec toutes les mesures (humidité, vent, pluie, pression et tendance, UV, lumière, ressenti, rosée, piles) ; touche une tuile pour voir sa courbe sur 24 h, 7 jours ou le mois',

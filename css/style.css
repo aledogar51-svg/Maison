@@ -140,3 +140,4 @@ details.card summary{cursor:pointer;min-height:32px;display:flex;align-items:cen
 .chart .grid-l{stroke:var(--line);stroke-width:1}
 .legend.small i{width:12px;height:4px;border-radius:2px}
 .m-spark{display:block;margin-top:8px}.m-row>span{display:flex;flex-direction:column}
+.mini-l{display:flex;gap:6px;margin-top:4px}.mini-l span{flex:1;text-align:center;font-size:11px;color:var(--muted)}

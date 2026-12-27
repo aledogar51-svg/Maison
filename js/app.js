@@ -167,7 +167,20 @@ function renderAccueil() {
   const ent = db.entretien.map(e => ({ e, d: due(e) })).filter(x => x.d && x.d <= addDays(t, 14)).sort((a, b) => a.d - b.d);
   const dechs = db.decheteries.map(x => ({ x, s: dechStatus(x) })).sort((p, q) => p.s.wait - q.s.wait), tFerie = ferie(t);
   const nextC = db.collectes.map(c => ({ c, d: nextCollecte(c) })).filter(x => x.d).sort((a, b) => a.d - b.d).slice(0, 3);
+  /* 7 derniers jours glissants (Linky / Veolia), sinon les mois. */
+  const septJours = kind => {
+    const D = (kind === 'elec' ? db.linky?.days : db.veolia?.days) || {}, ks = Object.keys(D).sort(); if (!ks.length) return '';
+    const fin = parse(ks[ks.length - 1]), jours = Array.from({ length: 7 }, (_, i) => addDays(fin, i - 6)), v = jours.map(d => D[ymd(d)] ?? null);
+    const p = kind === 'elec' ? prix() : prixEau(), U = kind === 'elec' ? 'kWh' : 'L', fmt = x => p ? eur(x * p) : `${num(x, kind === 'elec' ? 1 : 0)} ${U}`;
+    const tot = v.reduce((a, x) => a + (x || 0), 0), avant = jours.map(d => D[ymd(addDays(d, -7))]).filter(x => x != null);
+    const delta = avant.length >= 6 ? Math.round((tot / avant.reduce((a, x) => a + x, 0) - 1) * 100) : null, max = Math.max(...v.filter(x => x != null), 0.001), [, c2, c3] = COLORS[kind];
+    return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b><b>${fmt(tot)}</b></div>
+      <div class="mini">${v.map((x, i) => `<i style="height:${x != null ? Math.max(4, x / max * 100) : 2}%;background:${i === 6 ? c2 : c3}" title="${fmtDay(jours[i])} : ${x != null ? fmt(x) : '—'}"></i>`).join('')}</div>
+      <div class="mini-l">${jours.map(d => `<span>${'DLMMJVS'[d.getDay()]}</span>`).join('')}</div>
+      <span class="muted small">7 derniers jours${delta != null ? ` · ${delta > 0 ? '+' : ''}${delta} % par rapport aux 7 jours d'avant` : ''}</span>${kind === 'elec' ? linkyLine() + froidLine() : veoliaLine()}</a>`;
+  };
   const consoCard = kind => {
+    const sj = septJours(kind); if (sj) return sj;
     const m = lastMonths(kind, 6), withV = m.filter(x => x.v != null), last = withV[withV.length - 1], [c1, c2, c3] = COLORS[kind];
     if (!withV.length) return `<a class="card link" href="#consos" data-kind="${kind}"><div class="ch"><b>${kind === 'elec' ? 'Électricité' : 'Eau'}</b></div><span class="muted">${kind === 'elec' && db.linky?.url ? 'Le Linky remplira cette carte dès la première récupération.' : kind === 'eau' && db.veolia?.on ? 'Veolia remplira cette carte dès la première récupération.' : 'Pas encore de mois complet. Saisis ton index le 1er du mois pour voir ta conso.'}</span>${kind === 'elec' ? linkyLine() : veoliaLine()}</a>`;
     const max = Math.max(...withV.map(x => x.v));
@@ -190,7 +203,6 @@ function renderAccueil() {
         ${ent.map(x => `<a class="card link" href="#calendrier"><b>${esc(x.e.nom)}</b><span class="${x.d < t ? 'warn' : 'muted'}">${x.d < t ? 'En retard depuis ' : 'Prévu '}${relDay(x.d)}</span></a>`).join('')}
       </section>
       <section class="col">${consoCard('elec')}${consoCard('eau')}
-        <a class="card link" href="#consos"><b>Saisir un relevé de compteur</b><span class="muted">Électricité ou eau</span></a>
       </section>
     </div>`;
   view.querySelectorAll('[data-kind]').forEach(a => a.onclick = () => { consoKind = a.dataset.kind; });
