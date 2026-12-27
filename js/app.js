@@ -4,7 +4,7 @@ import { tokenValid, store, loadLocal, save, signIn, openDrive, createDrive, pic
 import { seed } from './data.js';
 import { Editor } from './editor.js';
 import { ICONS } from './icons.js';
-import { linkySync, veoliaSync, veoliaLogin, veoliaConnecte, veoliaDeconnecter } from './linky.js';
+import { linkySync, veoliaSync, veoliaLogin, veoliaConnecte, veoliaDeconnecter, veoliaMemoriser } from './linky.js';
 import { meteoSync, meteoLocal, nuit, COL } from './meteo.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -714,7 +714,7 @@ function renderReglages() {
       ${db.linky?.error ? `<p class="err">${esc(db.linky.error)}</p>` : ''}
       <div class="row"><button type="submit">Enregistrer et récupérer</button>${db.linky?.url ? '<button type="button" id="lk-del">Retirer</button>' : ''}</div><p class="ok small" id="lk-ok"></p></form>
     <form class="card" id="veo" autocomplete="on"><b>Eau automatique (Veolia)</b>
-      <p class="muted small">Ton compteur d'eau est télérelevé : l'appli peut récupérer ta conso de chaque jour sur ton espace client eau.veolia.fr. Tu te connectes une seule fois sur un appareil : ton mot de passe n'est enregistré nulle part, seule une clé de reconnexion reste sur cet appareil (pas dans le Drive). Les autres appareils voient les journées récupérées.</p>
+      <p class="muted small">Ton compteur d'eau est télérelevé : l'appli peut récupérer ta conso de chaque jour sur ton espace client eau.veolia.fr. Tu te connectes une seule fois sur un appareil. L'appli ne garde pas ton mot de passe : elle propose à Chrome de le ranger dans ton gestionnaire de mots de passe Google, et le lui redemande quand la connexion Veolia expire, pour se reconnecter toute seule. Les autres appareils voient les journées récupérées.</p>
       ${db.linky?.url ? '' : '<p class="muted small">Il faut d\'abord régler le Linky automatique ci-dessus (même script Google).</p>'}
       ${db.veolia?.on ? `<p class="muted small">${Object.keys(db.veolia.days || {}).length} jours récupérés${db.veolia.lastOk ? ' · dernière récupération ' + relDay(parse(db.veolia.lastOk)) : ''}${db.veolia.index ? ` · index ${num(db.veolia.index.m3, 3)} m³ le ${fmtDay(parse(db.veolia.index.d))}` : ''}${(() => { const k = Object.keys(db.veolia.days || {}).sort(); return k.length ? ` · du ${fmtDay(parse(k[0]))} ${k[0].slice(0, 4)} au ${fmtDay(parse(k[k.length - 1]))}` : ''; })()}${db.veolia.debutAbonnement ? ` · abonnement depuis le ${db.veolia.debutAbonnement.split('-').reverse().join('/')}` : ''}</p>` : ''}
       ${db.veolia?.diag ? `<p class="muted small">Dernière réponse de Veolia : ${db.veolia.diag.recus} jours envoyés${db.veolia.diag.recus ? ` (du ${db.veolia.diag.premier.split('-').reverse().join('/')} au ${db.veolia.diag.dernier.split('-').reverse().join('/')}), dont ${db.veolia.diag.avecLitres} avec une conso${db.veolia.diag.fiab ? ' · type : ' + esc(db.veolia.diag.fiab) : ''}` : ''}, demandés depuis le ${db.veolia.diag.demande.split('-').reverse().join('/')}.</p>` : ''}
@@ -761,6 +761,7 @@ function renderReglages() {
     $('#veo-err').textContent = ''; $('#veo-ok').textContent = 'Connexion à Veolia…';
     const err = await veoliaLogin($('#veo-e').value, $('#veo-p').value);
     if (err) { $('#veo-ok').textContent = ''; $('#veo-err').textContent = err; return; }
+    await veoliaMemoriser($('#veo-e').value, $('#veo-p').value);
     db.veolia = Object.assign(db.veolia || {}, { on: true, error: '' }); veoGo();
   });
   $('#veo-go') && ($('#veo-go').onclick = veoGo);

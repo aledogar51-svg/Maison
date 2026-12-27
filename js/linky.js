@@ -20,7 +20,11 @@ export async function linkySync(db, force = false) {
   catch (e) { L.error = "Le script Google n'a pas répondu. Vérifie son adresse, et qu'il est bien déployé avec l'accès « Tout le monde »."; L.lastTry = ''; return false; }
   if (j.erreur === 'token') { L.error = 'Token absent ou illisible : recopie-le en entier depuis conso.boris.sh.'; return false; }
   if (j.erreur) { L.error = 'Demande refusée par le script (' + j.erreur + ').'; return false; }
-  if (j.status === 401 || j.status === 403) { L.error = "Token refusé ou expiré : refais l'autorisation sur conso.boris.sh et colle le nouveau token ici."; return false; }
+  if (j.status === 401 || j.status === 403) {
+    const pourquoi = j.data ? String(j.data.message || j.data.error || j.data.detail || JSON.stringify(j.data)).slice(0, 160) : '';
+    L.error = `Conso API refuse la demande (${j.status}${pourquoi ? ' : ' + pourquoi : ''}). Vérifie dans ton espace Enedis que le partage avec Conso API est toujours actif ; sinon refais l'autorisation sur conso.boris.sh et colle le nouveau token dans Réglages.`;
+    L.lastTry = ''; return false;
+  }
   if (j.status === 429) { L.error = 'Trop de demandes pour le moment, nouvel essai demain.'; return false; }
   if (j.status !== 200 || !j.data) { L.error = `Conso API a répondu une erreur (${j.status}). Nouvel essai demain.`; return false; }
   const pts = (j.data.grandeur || []).flatMap(g => g.points || []);
@@ -92,6 +96,18 @@ async function cognito(flow, params) {
 export const veoliaConnecte = () => { try { return !!localStorage.getItem(RT); } catch (e) { return false; } };
 export const veoliaDeconnecter = () => { try { localStorage.removeItem(RT); } catch (e) {} };
 /* Connexion avec e-mail et mot de passe : renvoie un message d'erreur clair, ou '' si c'est bon. */
+/* Gestionnaire de mots de passe du navigateur (Chrome) : le mot de passe Veolia y est rangé par Chrome, pas par l'appli.
+   Quand la connexion expire, l'appli le redemande discrètement à Chrome pour se reconnecter toute seule. */
+export async function veoliaMemoriser(email, mdp) {
+  try { if (window.PasswordCredential) await navigator.credentials.store(new PasswordCredential({ id: email.trim(), password: mdp, name: 'Veolia (eau.veolia.fr)' })); } catch (e) {}
+}
+async function reconnexionAuto() {
+  try {
+    if (!window.PasswordCredential) return false;
+    const c = await navigator.credentials.get({ password: true, mediation: 'silent' });
+    return !!(c && c.password && !(await veoliaLogin(c.id, c.password)));
+  } catch (e) { return false; }
+}
 export async function veoliaLogin(email, mdp) {
   let j;
   try { j = await cognito('USER_PASSWORD_AUTH', { USERNAME: email.trim(), PASSWORD: mdp }); }
@@ -114,16 +130,20 @@ const MSG_EAU = {
 /* Une demande par jour après 9 h, seulement depuis un appareil connecté à Veolia.
    On redemande toujours les 10 derniers jours : Veolia complète parfois avec retard. */
 export async function veoliaSync(db, force = false) {
-  const V = db.veolia, L = db.linky; if (!V?.on || !L?.url || !L?.token || !veoliaConnecte()) return false;
+  const V = db.veolia, L = db.linky; if (!V?.on || !L?.url || !L?.token) return false;
   const now = new Date(), today = ymd(now);
   if (!force && (V.lastTry === today || now.getHours() < 9)) return false;
+  /* Seul un appareil connecté à Veolia récupère (ou qui peut se reconnecter grâce au mot de passe rangé dans Chrome). */
+  if (!veoliaConnecte() && !(await reconnexionAuto())) return false;
   V.lastTry = today; V.days = V.days || {};
   let jeton;
-  try { jeton = (await cognito('REFRESH_TOKEN_AUTH', { REFRESH_TOKEN: localStorage.getItem(RT) })).AuthenticationResult.AccessToken; }
+  const rafraichir = async () => (await cognito('REFRESH_TOKEN_AUTH', { REFRESH_TOKEN: localStorage.getItem(RT) })).AuthenticationResult.AccessToken;
+  try { jeton = await rafraichir(); }
   catch (e) {
-    if (e.type === 'NotAuthorizedException') { veoliaDeconnecter(); V.error = 'La connexion à Veolia a expiré : reconnecte-toi dans Réglages › Eau automatique.'; }
-    else { V.error = `Veolia ne répond pas (${e.type || e.message}). Nouvel essai demain.`; V.lastTry = ''; }
-    return false;
+    if (e.type === 'NotAuthorizedException' && await reconnexionAuto()) { try { jeton = await rafraichir(); } catch (e2) {} }
+    if (jeton) { /* reconnecté tout seul */ }
+    else if (e.type === 'NotAuthorizedException') { veoliaDeconnecter(); V.error = `La connexion à Veolia a expiré (${e.message}) : reconnecte-toi dans Réglages › Eau automatique, et accepte d'enregistrer le mot de passe dans Chrome pour que l'appli se reconnecte toute seule la prochaine fois.`; return false; }
+    else { V.error = `Veolia ne répond pas (${e.type || e.message}). Nouvel essai demain.`; V.lastTry = ''; return false; }
   }
   const ks = Object.keys(V.days).sort();
   // Tant que l'historique n'est pas complet (V.complet), on redemande toute l'année écoulée.
