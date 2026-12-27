@@ -58,7 +58,7 @@ export async function meteoSync(db, force = false) {
   loc.last = Date.now();
   if (j.erreur) { loc.error = MSG[j.erreur] || `Erreur météo (${j.erreur}).`; garder(loc); return false; }
   if (j.status !== 200 || !j.data) { loc.error = `Erreur du script (${j.status}).`; garder(loc); return false; }
-  const jours = j.data.jours || {}, ks = Object.keys(jours).sort();
+  const brut = j.data.jours && !Array.isArray(j.data.jours) ? j.data.jours : {}, jours = Object.fromEntries(Object.entries(brut).filter(([, v]) => Array.isArray(v))), ks = Object.keys(jours).sort();
   loc.error = j.data.actuel ? '' : (j.data.detail ? `La station ne répond pas (${j.data.detail}).` : 'Pas encore de mesure : lance la fonction installer() dans le script Google.');
   loc.actuel = j.data.actuel || loc.actuel || null; loc.releveAuto = !!j.data.releveAuto;
   loc.heures = Object.fromEntries(ks.slice(-3).map(k => [k, jours[k]]));
